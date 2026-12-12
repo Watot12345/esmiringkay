@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { ref, onMounted, onUnmounted } from 'vue';
 import { Link, router } from '@inertiajs/vue3';
 import BrandLogo from '../../Components/BrandLogo.vue';
 
@@ -14,6 +14,7 @@ interface Props {
   connection: {
     id: number;
     type: 'friend' | 'rival' | 'spark' | 'confidant';
+    is_online?: boolean;
     partner: {
       id: number;
       name: string;
@@ -28,6 +29,37 @@ const props = defineProps<Props>();
 const chatMessages = ref<Message[]>([...props.messages]);
 const inputBody = ref('');
 const isEnding = ref(false);
+let connectionChannel: any = null;
+
+function setupEcho() {
+  const echoInstance = typeof window !== 'undefined' ? (window as any).Echo : null;
+  if (!echoInstance) {
+    setTimeout(setupEcho, 400);
+    return;
+  }
+
+  connectionChannel = echoInstance.private(`connection.${props.connection.id}`);
+  connectionChannel.listen('.dm.sent', (data: { senderId: number; body: string }) => {
+    if (data.senderId === props.connection.partner.id) {
+      chatMessages.value.push({
+        id: Date.now(),
+        body: data.body,
+        is_me: false,
+        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      });
+    }
+  });
+}
+
+onMounted(() => {
+  setupEcho();
+});
+
+onUnmounted(() => {
+  if (connectionChannel && typeof window !== 'undefined' && (window as any).Echo) {
+    (window as any).Echo.leave(`connection.${props.connection.id}`);
+  }
+});
 
 async function handleSendMessage() {
   if (!inputBody.value.trim()) return;
@@ -123,9 +155,15 @@ function getBadgeStyle(type: string) {
                 {{ connection.type }}
               </span>
             </div>
-            <div class="flex items-center gap-1 text-[11px] text-[#5EEAD4]">
-              <span class="w-1.5 h-1.5 rounded-full bg-[#5EEAD4] animate-pulse"></span>
-              <span>Online</span>
+            <div
+              class="flex items-center gap-1 text-[11px]"
+              :class="connection.is_online ? 'text-[#5EEAD4]' : 'text-[#A9A6CC]'"
+            >
+              <span
+                class="w-1.5 h-1.5 rounded-full"
+                :class="connection.is_online ? 'bg-[#5EEAD4] animate-pulse' : 'bg-[#6F6C99]'"
+              ></span>
+              <span>{{ connection.is_online ? 'Online' : 'Offline' }}</span>
             </div>
           </div>
         </div>

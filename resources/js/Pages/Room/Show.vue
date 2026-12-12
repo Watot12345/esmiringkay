@@ -14,26 +14,19 @@ interface Props {
     started_at: string;
   };
   currentUserId?: string;
+  partnerName?: string;
   isInitiator?: boolean;
   iceServers?: any[];
 }
 
 const props = withDefaults(defineProps<Props>(), {
   currentUserId: 'guest_user',
+  partnerName: 'Stranger',
   isInitiator: false,
   iceServers: () => [],
 });
 
-function getClientId(): string {
-  if (typeof window === 'undefined') return props.currentUserId || 'guest_user';
-  let id = sessionStorage.getItem('emiringkay_client_id');
-  if (!id) {
-    id = props.currentUserId || 'user_' + Math.random().toString(36).substring(2, 9);
-    sessionStorage.setItem('emiringkay_client_id', id);
-  }
-  return id;
-}
-const myUserId = getClientId();
+const myUserId = props.currentUserId;
 
 // Timer
 const seconds = ref(0);
@@ -96,7 +89,7 @@ function setupEcho() {
     return;
   }
 
-  roomChannel = echoInstance.channel(`room.${props.room.id}`);
+  roomChannel = echoInstance.private(`room.${props.room.id}`);
 
   const handleIncomingMessage = (data: any) => {
     if (data.senderId !== myUserId && data.senderId !== props.currentUserId) {

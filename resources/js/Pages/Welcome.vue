@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue';
-import { Link, router } from '@inertiajs/vue3';
+import { Link, router, usePage } from '@inertiajs/vue3';
 import BrandLogo from '../Components/BrandLogo.vue';
 import LoadingScreen from '../Components/LoadingScreen.vue';
 
@@ -10,9 +10,14 @@ interface Props {
 }
 
 const props = withDefaults(defineProps<Props>(), {
-  onlineCount: 1284,
+  onlineCount: 0,
   defaultVibe: 'Chill',
 });
+
+const page = usePage();
+const authUser = computed(() => (page.props.auth as { user?: { id: number; display_name: string; is_guest: boolean } | null })?.user ?? null);
+const liveOnlineCount = ref<number>(props.onlineCount);
+const isRelaxedSearch = ref(false);
 
 type VibeType = 'Chill' | 'Vent' | 'Play' | 'Spark' | 'Debate';
 type ModeType = 'text' | 'video' | 'mask';
@@ -88,6 +93,9 @@ let pollInterval: any = null;
 let timerInterval: any = null;
 
 function getClientId(): string {
+  if (authUser.value?.id) {
+    return String(authUser.value.id);
+  }
   if (typeof window === 'undefined') return 'guest_' + Math.random().toString(36).substring(2, 9);
   let id = sessionStorage.getItem('emiringkay_client_id');
   if (!id) {
@@ -103,6 +111,7 @@ function handleCancel() {
   pollInterval = null;
   timerInterval = null;
   isFindingMatch.value = false;
+  isRelaxedSearch.value = false;
   secondsWaiting.value = 0;
 }
 
@@ -144,6 +153,9 @@ async function handleStart() {
 
   timerInterval = setInterval(() => {
     secondsWaiting.value++;
+    if (secondsWaiting.value >= 8) {
+      isRelaxedSearch.value = true;
+    }
   }, 1000);
 
   try {
@@ -178,11 +190,15 @@ async function handleStart() {
       const ticketId = data.ticket_id;
       pollInterval = setInterval(async () => {
         try {
-          const pollRes = await fetch(`/match/status?ticket_id=${ticketId}`, {
+          const relaxParam = secondsWaiting.value >= 8 ? '&relax=1' : '';
+          const pollRes = await fetch(`/match/status?ticket_id=${ticketId}${relaxParam}`, {
             headers: { 'Accept': 'application/json' },
           });
           if (pollRes.ok) {
             const pollData = await pollRes.json();
+            if (typeof pollData.online_count === 'number') {
+              liveOnlineCount.value = pollData.online_count;
+            }
             if (pollData.status === 'matched' && pollData.room_id) {
               handleCancel();
               router.visit(`/room/${pollData.room_id}`);
@@ -227,26 +243,43 @@ async function handleStart() {
       <div class="absolute bottom-28 right-16 w-1 h-1 rounded-full bg-white opacity-80 animate-ping"></div>
     </div>
 
+    <!-- Polite live region for meaningful matchmaking state transitions only -->
+    <div class="sr-only" role="status" aria-live="polite" aria-atomic="true">
+      <span v-if="isFindingMatch && isRelaxedSearch">
+        Expanding search to match any waiting stranger in {{ selectedMode }} mode.
+      </span>
+    </div>
+
     <!-- Full Screen Loading Overlay with Kissing Bubbles Logo Mark -->
     <LoadingScreen
       v-if="isFindingMatch"
-      :status-text="secondsWaiting > 6 ? `Still looking for someone in ${selectedVibe} vibe...` : `Finding someone in ${selectedVibe} vibe...`"
+      :status-text="isRelaxedSearch ? `Expanding search to any ${selectedMode} vibe...` : `Finding someone in ${selectedVibe} vibe...`"
       :seconds-waiting="secondsWaiting"
-      :show-companion-option="secondsWaiting >= 5"
+      :show-companion-option="false"
       @cancel="handleCancel"
       @match-companion="handleMatchCompanion"
     />
 
     <!-- Top Navigation Bar -->
     <header class="w-full max-w-4xl mx-auto px-6 py-5 flex items-center justify-between relative z-10">
-      <div class="flex items-center gap-2.5 bg-[#1A1B33]/80 backdrop-blur-xl px-3.5 py-1.5 rounded-full border border-[#34376A]/60 shadow-lg">
-        <span class="relative flex h-2.5 w-2.5">
-          <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#5EEAD4] opacity-75"></span>
-          <span class="relative inline-flex rounded-full h-2.5 w-2.5 bg-[#5EEAD4]"></span>
-        </span>
-        <span class="text-xs text-[#A9A6CC] font-medium tracking-wide">
-          <strong class="text-white font-semibold">{{ onlineCount.toLocaleString() }}</strong> wandering the Plaza
-        </span>
+      <div class="flex items-center gap-2.5 flex-wrap">
+        <div class="flex items-center gap-2.5 bg-[#1A1B33]/80 backdrop-blur-xl px-3.5 py-1.5 rounded-full border border-[#34376A]/60 shadow-lg">
+          <span class="relative flex h-2.5 w-2.5">
+            <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#5EEAD4] opacity-75"></span>
+            <span class="relative inline-flex rounded-full h-2.5 w-2.5 bg-[#5EEAD4]"></span>
+          </span>
+          <span class="text-xs text-[#A9A6CC] font-medium tracking-wide">
+            <strong class="text-white font-semibold">{{ liveOnlineCount.toLocaleString() }}</strong> online now
+          </span>
+        </div>
+
+        <div
+          v-if="authUser"
+          class="hidden sm:flex items-center gap-1.5 bg-[#1A1B33]/70 px-3 py-1.5 rounded-full border border-[#8B7CFF]/30 text-xs text-[#D6D2FF]"
+        >
+          <span class="text-[#8B7CFF]">●</span>
+          <span>You are <strong class="text-white">{{ authUser.display_name }}</strong></span>
+        </div>
       </div>
 
       <div class="flex items-center gap-2">

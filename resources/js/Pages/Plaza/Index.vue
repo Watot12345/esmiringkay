@@ -399,8 +399,26 @@ const getVibeColor = (vibe: string) => {
           </div>
         </div>
 
+        <!-- Empty State when no live rooms exist -->
+        <div
+          v-if="filteredRooms.length === 0"
+          class="rounded-3xl p-10 bg-[#1A1B33]/60 border border-dashed border-[#8B7CFF]/30 text-center space-y-3"
+        >
+          <p class="text-base font-bold text-white">No live lounges yet</p>
+          <p class="text-xs text-slate-400 max-w-md mx-auto">
+            Be the first to open a cozy space — other strangers online will see it right away and can hop in.
+          </p>
+          <button
+            type="button"
+            @click="openCreateModal"
+            class="mt-2 inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl text-xs font-bold bg-[#8B7CFF] hover:bg-[#7A6AEF] text-white transition"
+          >
+            <span>+ Host the First Space</span>
+          </button>
+        </div>
+
         <!-- Room Cards Grid -->
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+        <div v-else class="grid grid-cols-1 md:grid-cols-2 gap-5">
           <div
             v-for="room in filteredRooms"
             :key="room.id"
