@@ -28,6 +28,7 @@ class User extends Authenticatable
         'verified_at',
         'trust_score',
         'status',
+        'is_guest',
     ];
 
     protected $hidden = [
@@ -42,6 +43,7 @@ class User extends Authenticatable
             'verified_at' => 'datetime',
             'birthdate_confirmed' => 'boolean',
             'trust_score' => 'integer',
+            'is_guest' => 'boolean',
             'password' => 'hashed',
         ];
     }

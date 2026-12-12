@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\EnsureGuestUser;
 use App\Http\Middleware\HandleInertiaRequests;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -27,6 +28,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->trimStrings(except: ['payload.sdp']);
 
         $middleware->web(append: [
+            EnsureGuestUser::class,
             HandleInertiaRequests::class,
         ]);
     })
