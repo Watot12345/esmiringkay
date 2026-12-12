@@ -26,7 +26,7 @@ class PlazaService
     ) {}
 
     /**
-     * Get all active Plaza rooms, seeding default community spaces if empty.
+     * Get all active Plaza rooms with real active member counts.
      */
     public function getActiveRooms(): Collection
     {
@@ -36,15 +36,9 @@ class PlazaService
             ->latest()
             ->get();
 
-        if ($rooms->isEmpty()) {
-            $this->seedStarterRooms();
-
-            return PlazaRoom::with(['host', 'activeMembers.user'])
-                ->where('is_active', true)
-                ->whereNull('ended_at')
-                ->latest()
-                ->get();
-        }
+        $rooms->each(function (PlazaRoom $room): void {
+            $room->current_participants = $room->activeMembers->count();
+        });
 
         return $rooms;
     }
@@ -308,21 +302,10 @@ class PlazaService
      */
     public function getEventsCalendar(): Collection
     {
-        $events = PlazaEvent::where('scheduled_at', '>=', now()->subHours(2))
+        return PlazaEvent::where('scheduled_at', '>=', now()->subHours(2))
             ->orderBy('scheduled_at')
             ->take(5)
             ->get();
-
-        if ($events->isEmpty()) {
-            $this->seedStarterEvents();
-
-            return PlazaEvent::where('scheduled_at', '>=', now()->subHours(2))
-                ->orderBy('scheduled_at')
-                ->take(5)
-                ->get();
-        }
-
-        return $events;
     }
 
     /**
@@ -389,78 +372,6 @@ class PlazaService
             throw ValidationException::withMessages([
                 'user' => 'Your account is currently restricted from participating in Plaza spaces.',
             ]);
-        }
-    }
-
-    protected function seedStarterRooms(): void
-    {
-        $starterRooms = [
-            [
-                'topic' => 'Lo-Fi Chill & Decompression Lounge',
-                'vibe' => 'Chill',
-                'description' => 'Unwind with soft music and cozy vibes. Say hello or just listen in.',
-                'capacity' => 8,
-            ],
-            [
-                'topic' => 'Midnight Thoughts & Judgment-Free Venting',
-                'vibe' => 'Vent',
-                'description' => 'Need to unload a stressful day? We are here to listen with open hearts.',
-                'capacity' => 8,
-            ],
-            [
-                'topic' => 'Night Owl Trivia & Lighthearted Bant',
-                'vibe' => 'Play',
-                'description' => 'Casual trivia duels and fun questions to take your mind off work.',
-                'capacity' => 8,
-            ],
-            [
-                'topic' => 'Deep Philosophy & Life Perspectives',
-                'vibe' => 'Deep',
-                'description' => 'Late night existential talks, dreams, universe curiosities, and calm talks.',
-                'capacity' => 8,
-            ],
-        ];
-
-        foreach ($starterRooms as $data) {
-            PlazaRoom::create(array_merge($data, [
-                'current_participants' => rand(2, 6),
-                'is_active' => true,
-                'starts_at' => now()->subMinutes(rand(10, 60)),
-            ]));
-        }
-    }
-
-    protected function seedStarterEvents(): void
-    {
-        $events = [
-            [
-                'title' => 'Midnight Guided Breathing & Sound Bath',
-                'description' => 'A collective 15-minute relaxation exercise to calm anxiety and soothe the nervous system.',
-                'scheduled_at' => now()->addHours(2),
-                'vibe' => 'Chill',
-                'host_name' => 'Emiringkay Wellness Bot',
-                'attendees_count' => 14,
-            ],
-            [
-                'title' => 'Open Mic Venting: Let It All Out',
-                'description' => 'Speak for 2 minutes without interruptions, followed by warm affirmations from peers.',
-                'scheduled_at' => now()->addDays(1)->setHour(20)->setMinute(0),
-                'vibe' => 'Vent',
-                'host_name' => 'Community Moderator',
-                'attendees_count' => 28,
-            ],
-            [
-                'title' => 'Weekend Community Trivia Duel Championship',
-                'description' => 'Fun casual trivia showdown with real-time scoreboards and celebratory confetti.',
-                'scheduled_at' => now()->addDays(2)->setHour(21)->setMinute(0),
-                'vibe' => 'Play',
-                'host_name' => 'Trivia Master',
-                'attendees_count' => 42,
-            ],
-        ];
-
-        foreach ($events as $event) {
-            PlazaEvent::create($event);
         }
     }
 

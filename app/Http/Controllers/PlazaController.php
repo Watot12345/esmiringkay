@@ -233,16 +233,11 @@ class PlazaController extends Controller
 
     protected function resolveUser(Request $request): User
     {
-        return $request->user() ?? User::firstOrCreate(
-            ['email' => 'guest@emiringkay.test'],
-            [
-                'name' => 'You',
-                'display_name' => 'Night Wanderer',
-                'password' => bcrypt('secret'),
-                'birthdate_confirmed' => true,
-                'trust_score' => 65,
-                'status' => 'active',
-            ]
-        );
+        $user = $request->user();
+        abort_if(! $user, 401, 'Authentication required.');
+
+        app(\App\Domain\Matching\Services\PresenceService::class)->touch($user);
+
+        return $user;
     }
 }
