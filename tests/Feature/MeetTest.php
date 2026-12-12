@@ -212,13 +212,17 @@ test('reporting abuse ends the room immediately (FR-40, FR-41)', function () {
 test('user can send a keep request', function () {
     Event::fake([KeepRequested::class]);
 
+    $user = \App\Models\User::factory()->create();
+    $peer = \App\Models\User::factory()->create();
+
     $room = Room::create([
         'vibe' => 'Spark',
         'type' => 'text',
         'started_at' => now(),
     ]);
+    $room->participants()->attach([$user->id, $peer->id]);
 
-    $response = $this->postJson("/room/{$room->id}/keep", [
+    $response = $this->actingAs($user)->postJson("/room/{$room->id}/keep", [
         'type' => 'spark',
     ]);
 

@@ -183,7 +183,15 @@ class MeetController extends Controller
     public function room(Request $request, string $id): Response
     {
         $room = Room::findOrFail($id);
-        $userId = (string) ($request->user()?->id ?? 'guest_'.substr(session()->getId(), 0, 8));
+        $user = $request->user();
+
+        if ($user) {
+            $this->authorizeRoomParticipant($room, $user);
+            $this->presenceService->touch($user);
+        }
+
+        $userId = (string) ($user?->id ?? 'guest_'.substr(session()->getId(), 0, 8));
+        $partner = $user ? $this->resolveRoomPartner($room, $user) : null;
 
         // Deterministic initiator: the first participant recorded in cache becomes the offer initiator
         $initiatorKey = "room_initiator:{$room->id}";
@@ -198,6 +206,7 @@ class MeetController extends Controller
                 'started_at' => $room->started_at,
             ],
             'currentUserId' => $userId,
+            'partnerName' => $partner?->display_name ?? $partner?->name ?? 'Stranger',
             'isInitiator' => $isInitiator,
             'iceServers' => $this->turnService->generateIceServers($userId),
         ]);
@@ -215,7 +224,13 @@ class MeetController extends Controller
         ]);
 
         $room = Room::findOrFail($id);
-        $senderId = (string) ($validated['sender_id'] ?? $request->user()?->id ?? 'guest_'.substr(session()->getId(), 0, 8));
+        $user = $request->user();
+
+        if ($user) {
+            $this->authorizeRoomParticipant($room, $user);
+        }
+
+        $senderId = (string) ($validated['sender_id'] ?? $user?->id ?? 'guest_'.substr(session()->getId(), 0, 8));
 
         broadcast(new WebRtcSignal(
             roomId: $room->id,
@@ -239,6 +254,11 @@ class MeetController extends Controller
 
         $room = Room::findOrFail($id);
         $sender = $request->user();
+
+        if ($sender) {
+            $this->authorizeRoomParticipant($room, $sender);
+            $this->presenceService->touch($sender);
+        }
 
         // 1. Sentinel automated safety check (09-agents.md)
         $safety = $this->sentinelService->inspectText($validated['body'], $room->id, $sender);
@@ -280,6 +300,22 @@ class MeetController extends Controller
     public function skip(Request $request, string $id): JsonResponse
     {
         $room = Room::findOrFail($id);
+        $user = $request->user();
+
+        if ($user) {
+            $this->authorizeRoomParticipant($room, $user);
+
+            $room->participants()->updateExistingPivot($user->id, [
+                'skipped' => true,
+                'left_at' => now(),
+            ]);
+
+            $partner = $this->resolveRoomPartner($room, $user);
+            if ($partner) {
+                $this->matchingEngine->recordSkip((string) $user->id, (string) $partner->id);
+            }
+        }
+
         $room->update([
             'ended_at' => now(),
             'end_reason' => 'skip',
@@ -301,17 +337,29 @@ class MeetController extends Controller
         ]);
 
         $room = Room::findOrFail($id);
-        $reporterId = $request->user()?->id ?? 1;
+        $user = $request->user();
+
+        if ($user) {
+            $this->authorizeRoomParticipant($room, $user);
+        }
+
+        $partner = $user ? $this->resolveRoomPartner($room, $user) : null;
+        $reporterId = $user?->id ?? 1;
+        $reportedId = $partner?->id ?? $reporterId;
 
         Report::create([
             'room_id' => $room->id,
             'reporter_id' => $reporterId,
-            'reported_id' => $reporterId,
+            'reported_id' => $reportedId,
             'category' => $validated['category'],
             'note' => $validated['note'] ?? null,
             'status' => 'pending',
             'severity' => 'high',
         ]);
+
+        if ($user && $partner) {
+            $this->matchingEngine->recordBlock((string) $user->id, (string) $partner->id);
+        }
 
         $room->update([
             'ended_at' => now(),
@@ -333,24 +381,26 @@ class MeetController extends Controller
         ]);
 
         $room = Room::findOrFail($id);
-        $user = $request->user() ?? User::firstOrCreate(
-            ['email' => 'guest@emiringkay.test'],
-            ['name' => 'You', 'password' => bcrypt('secret'), 'birthdate_confirmed' => true]
-        );
+        $user = $request->user();
 
-        $targetUser = isset($validated['target_user_id'])
+        abort_if(! $user, 401, 'Authentication required.');
+        $this->authorizeRoomParticipant($room, $user);
+
+        $partner = isset($validated['target_user_id'])
             ? User::find($validated['target_user_id'])
-            : User::firstOrCreate(
-                ['email' => 'stranger_peer@emiringkay.test'],
-                ['name' => 'Stranger', 'password' => bcrypt('secret'), 'birthdate_confirmed' => true]
-            );
+            : $this->resolveRoomPartner($room, $user);
 
-        $targetUserId = $targetUser->id;
+        if (! $partner || $partner->id === $user->id) {
+            return response()->json([
+                'success' => false,
+                'message' => 'No peer found in this room to keep.',
+            ], 422);
+        }
 
         // Process Keep through ConnectionService
         $result = $this->connectionService->requestKeep(
             user: $user,
-            targetUserId: $targetUserId,
+            targetUserId: $partner->id,
             type: $validated['type'],
             roomId: $room->id
         );
@@ -363,6 +413,26 @@ class MeetController extends Controller
             'is_mutual' => $result['is_mutual'],
             'connection_id' => $result['connection']->id,
         ]);
+    }
+
+    protected function authorizeRoomParticipant(Room $room, User $user): void
+    {
+        if (! $room->participants()->exists()) {
+            return;
+        }
+
+        abort_unless(
+            $room->participants()->where('users.id', $user->id)->exists(),
+            403,
+            'You are not a participant of this room.'
+        );
+    }
+
+    protected function resolveRoomPartner(Room $room, User $user): ?User
+    {
+        return $room->participants()
+            ->where('users.id', '!=', $user->id)
+            ->first();
     }
 
     /**

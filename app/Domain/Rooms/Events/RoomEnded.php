@@ -2,8 +2,8 @@
 
 namespace App\Domain\Rooms\Events;
 
-use Illuminate\Broadcasting\Channel;
 use Illuminate\Broadcasting\InteractsWithSockets;
+use Illuminate\Broadcasting\PrivateChannel;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
 use Illuminate\Foundation\Events\Dispatchable;
 use Illuminate\Queue\SerializesModels;
@@ -20,7 +20,7 @@ class RoomEnded implements ShouldBroadcastNow
     public function broadcastOn(): array
     {
         return [
-            new Channel("room.{$this->roomId}"),
+            new PrivateChannel("room.{$this->roomId}"),
         ];
     }
 
