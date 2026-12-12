@@ -22,11 +22,13 @@ test('home meet screen renders successfully', function () {
 });
 
 test('two users can match and enter the exact same room', function () {
+    $alice = User::factory()->create();
+    $bob = User::factory()->create();
+
     // User A joins matching queue
-    $resA = $this->postJson('/match', [
+    $resA = $this->actingAs($alice)->postJson('/match', [
         'vibe' => 'Chill',
         'mode' => 'text',
-        'user_id' => 'user_alice',
         'ticket_id' => 'ticket_alice',
     ]);
 
@@ -39,10 +41,9 @@ test('two users can match and enter the exact same room', function () {
         ]);
 
     // User B joins matching queue with same vibe
-    $resB = $this->postJson('/match', [
+    $resB = $this->actingAs($bob)->postJson('/match', [
         'vibe' => 'Chill',
         'mode' => 'text',
-        'user_id' => 'user_bob',
         'ticket_id' => 'ticket_bob',
     ]);
 
@@ -57,7 +58,7 @@ test('two users can match and enter the exact same room', function () {
     expect($roomId)->not->toBeNull();
 
     // User A polls match status and receives the EXACT same room_id
-    $statusRes = $this->getJson('/match/status?ticket_id=ticket_alice');
+    $statusRes = $this->actingAs($alice)->getJson('/match/status?ticket_id=ticket_alice');
     $statusRes->assertStatus(200)
         ->assertJson([
             'status' => 'matched',
@@ -88,6 +89,9 @@ test('matching engine enforces 7-day exclusion rule (FR-12)', function () {
 });
 
 test('turn credential service generates RFC 5766 ephemeral credentials', function () {
+    config()->set('services.turn.url', 'turn:turn.example.com:3478');
+    config()->set('services.turn.secret', 'test-turn-secret');
+
     $service = app(TurnCredentialService::class);
     $servers = $service->generateIceServers('user_test_99');
 
@@ -212,8 +216,8 @@ test('reporting abuse ends the room immediately (FR-40, FR-41)', function () {
 test('user can send a keep request', function () {
     Event::fake([KeepRequested::class]);
 
-    $user = \App\Models\User::factory()->create();
-    $peer = \App\Models\User::factory()->create();
+    $user = User::factory()->create();
+    $peer = User::factory()->create();
 
     $room = Room::create([
         'vibe' => 'Spark',

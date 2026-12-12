@@ -242,13 +242,16 @@ test('abandoned waiting tickets are never paired with a new user (no ghost rooms
 });
 
 test('two simultaneous users in the same queue always end up in one room', function () {
-    $first = $this->postJson('/match', ['vibe' => 'Play', 'mode' => 'text', 'user_id' => 'u1', 'ticket_id' => 't1']);
+    $u1 = User::factory()->create();
+    $u2 = User::factory()->create();
+
+    $first = $this->actingAs($u1)->postJson('/match', ['vibe' => 'Play', 'mode' => 'text', 'ticket_id' => 't1']);
     $first->assertJson(['status' => 'waiting']);
 
-    $second = $this->postJson('/match', ['vibe' => 'Play', 'mode' => 'text', 'user_id' => 'u2', 'ticket_id' => 't2']);
+    $second = $this->actingAs($u2)->postJson('/match', ['vibe' => 'Play', 'mode' => 'text', 'ticket_id' => 't2']);
     $second->assertJson(['status' => 'matched']);
 
-    $this->getJson('/match/status?ticket_id=t1')
+    $this->actingAs($u1)->getJson('/match/status?ticket_id=t1')
         ->assertJson(['status' => 'matched', 'room_id' => $second->json('room_id')]);
 });
 

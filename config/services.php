@@ -36,8 +36,8 @@ return [
     ],
 
     'turn' => [
-        'url' => env('TURN_URL', 'turn:turn.emiringkay.com:3478'),
-        'secret' => env('TURN_SECRET', 'emiringkay-local-turn-secret'),
+        'url' => env('TURN_URL'),
+        'secret' => env('TURN_SECRET'),
         'ttl' => (int) env('TURN_TTL', 86400),
     ],
 

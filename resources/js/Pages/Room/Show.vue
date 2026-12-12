@@ -668,7 +668,7 @@ function handleNextMatch() {
 
       <div class="flex items-center gap-2">
         <button
-          @click="handleSkip"
+          @click="showPostCall = true"
           class="px-3.5 py-1.5 rounded-pill border border-border text-xs text-text-muted hover:border-coral hover:text-coral transition"
         >
           Keep as...

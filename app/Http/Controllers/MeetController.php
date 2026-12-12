@@ -70,7 +70,7 @@ class MeetController extends Controller
         }
 
         $ticketId = $validated['ticket_id'] ?? (string) Str::uuid();
-        $userId = (string) ($validated['user_id'] ?? $user?->id ?? session()->getId());
+        $userId = (string) ($user?->id ?? $validated['user_id'] ?? session()->getId());
 
         // Instant test companion room only in local/testing environments
         if (! empty($validated['companion']) && app()->environment(['local', 'testing'])) {
@@ -230,7 +230,7 @@ class MeetController extends Controller
             $this->authorizeRoomParticipant($room, $user);
         }
 
-        $senderId = (string) ($validated['sender_id'] ?? $user?->id ?? 'guest_'.substr(session()->getId(), 0, 8));
+        $senderId = (string) ($user?->id ?? $validated['sender_id'] ?? 'guest_'.substr(session()->getId(), 0, 8));
 
         broadcast(new WebRtcSignal(
             roomId: $room->id,
@@ -281,7 +281,7 @@ class MeetController extends Controller
         }
 
         // 2. Broadcast safe message
-        $senderId = (string) ($validated['sender_id'] ?? $sender?->id ?? 'guest_'.substr(session()->getId(), 0, 8));
+        $senderId = (string) ($sender?->id ?? $validated['sender_id'] ?? 'guest_'.substr(session()->getId(), 0, 8));
         $timestamp = now()->toTimeString();
 
         broadcast(new MessageSent($room->id, $senderId, $validated['body'], $timestamp));
@@ -457,9 +457,14 @@ class MeetController extends Controller
     /**
      * Get state of a shared activity (doodle, trivia, breathing, icebreaker)
      */
-    public function getActivity(string $id, string $kind): JsonResponse
+    public function getActivity(Request $request, string $id, string $kind): JsonResponse
     {
-        $activity = $this->activityService->getActivityState($id, $kind);
+        $room = Room::findOrFail($id);
+        if ($request->user()) {
+            $this->authorizeRoomParticipant($room, $request->user());
+        }
+
+        $activity = $this->activityService->getActivityState($room->id, $kind);
 
         return response()->json([
             'kind' => $activity->kind,
@@ -472,6 +477,11 @@ class MeetController extends Controller
      */
     public function updateActivity(Request $request, string $id): JsonResponse
     {
+        $room = Room::findOrFail($id);
+        if ($request->user()) {
+            $this->authorizeRoomParticipant($room, $request->user());
+        }
+
         $validated = $request->validate([
             'kind' => 'required|string|in:doodle,trivia,breathing,icebreaker',
             'action' => 'required|string',
@@ -479,7 +489,7 @@ class MeetController extends Controller
         ]);
 
         $activity = $this->activityService->updateActivity(
-            roomId: $id,
+            roomId: $room->id,
             kind: $validated['kind'],
             action: $validated['action'],
             payload: $validated['payload'] ?? []

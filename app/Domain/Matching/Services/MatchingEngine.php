@@ -78,7 +78,7 @@ class MatchingEngine
         string $lang = 'en',
         string $pool = 'standard'
     ): ?Room {
-        $lockKey = "match_lock:{$pool}:{$vibe}:{$mode}";
+        $lockKey = "match_lock:{$pool}:{$mode}";
 
         try {
             return Cache::lock($lockKey, 5)->block(5, function () use ($ticketId, $userId, $vibe, $mode, $lang, $pool) {
@@ -117,7 +117,7 @@ class MatchingEngine
         string $lang = 'en',
         string $pool = 'standard'
     ): ?Room {
-        $lockKey = "match_lock:{$pool}:{$vibe}:{$mode}";
+        $lockKey = "match_lock:{$pool}:{$mode}";
 
         try {
             return Cache::lock($lockKey, 5)->block(5, fn () => $this->findAndPair($ticketId, $userId, $vibe, $mode, $lang, $pool));
@@ -137,10 +137,15 @@ class MatchingEngine
         string $lang = 'en',
         string $pool = 'standard'
     ): ?Room {
-        $lockKey = "match_lock:{$pool}:relaxed:{$mode}";
+        $lockKey = "match_lock:{$pool}:{$mode}";
 
         try {
             return Cache::lock($lockKey, 5)->block(5, function () use ($ticketId, $userId, $originalVibe, $mode, $lang, $pool) {
+                $existingMatch = $this->getTicketMatch($ticketId);
+                if ($existingMatch && isset($existingMatch['room_id'])) {
+                    return Room::find($existingMatch['room_id']);
+                }
+
                 $orderedVibes = array_values(array_unique([$originalVibe, ...self::VIBES]));
                 $originalKey = $this->getQueueKey($pool, $originalVibe, $mode, $lang);
 
