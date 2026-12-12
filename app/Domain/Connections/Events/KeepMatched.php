@@ -2,8 +2,8 @@
 
 namespace App\Domain\Connections\Events;
 
-use Illuminate\Broadcasting\Channel;
 use Illuminate\Broadcasting\InteractsWithSockets;
+use Illuminate\Broadcasting\PrivateChannel;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
 use Illuminate\Foundation\Events\Dispatchable;
 use Illuminate\Queue\SerializesModels;
@@ -22,8 +22,8 @@ class KeepMatched implements ShouldBroadcastNow
     public function broadcastOn(): array
     {
         return [
-            new Channel("user.{$this->userA}"),
-            new Channel("user.{$this->userB}"),
+            new PrivateChannel("user.{$this->userA}"),
+            new PrivateChannel("user.{$this->userB}"),
         ];
     }
 

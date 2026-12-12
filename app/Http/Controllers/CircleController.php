@@ -4,7 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Domain\Connections\Models\Connection;
 use App\Domain\Connections\Services\ConnectionService;
-use App\Models\User;
+use App\Domain\Matching\Services\PresenceService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -13,7 +13,8 @@ use Inertia\Response;
 class CircleController extends Controller
 {
     public function __construct(
-        protected ConnectionService $connectionService
+        protected ConnectionService $connectionService,
+        protected PresenceService $presenceService
     ) {}
 
     /**
@@ -21,18 +22,10 @@ class CircleController extends Controller
      */
     public function index(Request $request): Response
     {
-        // For testing/guest demo, fallback to first user or create one
-        $user = $request->user() ?? User::firstOrCreate(
-            ['email' => 'guest@emiringkay.test'],
-            [
-                'name' => 'You',
-                'display_name' => 'Night Wanderer',
-                'password' => bcrypt('secret'),
-                'birthdate_confirmed' => true,
-                'trust_score' => 65,
-                'status' => 'active',
-            ]
-        );
+        $user = $request->user();
+        abort_if(! $user, 401);
+
+        $this->presenceService->touch($user);
 
         $connections = $this->connectionService->getCircleConnections($user);
 
@@ -54,7 +47,7 @@ class CircleController extends Controller
                     'is_me' => $lastMsg->sender_id === $user->id,
                 ] : null,
                 'updated_at' => $conn->updated_at,
-                'is_online' => true, // Demo presence
+                'is_online' => $this->presenceService->isOnline($partner->id),
             ];
         });
 
@@ -68,7 +61,10 @@ class CircleController extends Controller
      */
     public function show(Request $request, int $id): Response
     {
-        $user = $request->user() ?? User::first();
+        $user = $request->user();
+        abort_if(! $user, 401);
+
+        $this->presenceService->touch($user);
 
         $connection = Connection::with(['userA.profile', 'userB.profile', 'directMessages'])
             ->where('id', $id)
@@ -95,6 +91,7 @@ class CircleController extends Controller
             'connection' => [
                 'id' => $connection->id,
                 'type' => $connection->type,
+                'is_online' => $this->presenceService->isOnline($partner->id),
                 'partner' => [
                     'id' => $partner->id,
                     'name' => $partner->display_name ?? $partner->name,
@@ -114,7 +111,11 @@ class CircleController extends Controller
             'body' => 'required|string|max:1000',
         ]);
 
-        $user = $request->user() ?? User::first();
+        $user = $request->user();
+        abort_if(! $user, 401);
+
+        $this->presenceService->touch($user);
+
         $message = $this->connectionService->sendDirectMessage($user, $id, $validated['body']);
 
         return response()->json([
@@ -133,7 +134,9 @@ class CircleController extends Controller
      */
     public function end(Request $request, int $id): JsonResponse
     {
-        $user = $request->user() ?? User::first();
+        $user = $request->user();
+        abort_if(! $user, 401);
+
         $this->connectionService->endConnection($user, $id);
 
         return response()->json(['success' => true]);
