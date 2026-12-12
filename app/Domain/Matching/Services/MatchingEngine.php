@@ -3,6 +3,7 @@
 namespace App\Domain\Matching\Services;
 
 use App\Domain\Rooms\Models\Room;
+use App\Models\User;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Redis;
@@ -10,6 +11,9 @@ use Illuminate\Support\Facades\Redis;
 class MatchingEngine
 {
     public const SEVEN_DAYS_SECONDS = 7 * 24 * 60 * 60;
+
+    /** @var list<string> */
+    public const VIBES = ['Chill', 'Vent', 'Play', 'Spark', 'Debate'];
 
     /**
      * Join the matching queue with vibe, mode, language, and trust pool.
@@ -23,6 +27,17 @@ class MatchingEngine
         string $pool = 'standard'
     ): void {
         $this->heartbeat($ticketId);
+        $joinedAt = microtime(true);
+        Cache::put("ticket_meta:{$ticketId}", [
+            'ticket_id' => $ticketId,
+            'user_id' => $userId,
+            'vibe' => $vibe,
+            'mode' => $mode,
+            'lang' => $lang,
+            'pool' => $pool,
+            'joined_at' => $joinedAt,
+        ], 300);
+
         $key = $this->getQueueKey($pool, $vibe, $mode, $lang);
         $ticketPayload = json_encode([
             'ticket_id' => $ticketId,
@@ -30,12 +45,12 @@ class MatchingEngine
             'vibe' => $vibe,
             'mode' => $mode,
             'lang' => $lang,
-            'joined_at' => microtime(true),
+            'joined_at' => $joinedAt,
         ]);
 
         // Add to sorted set with timestamp as score
         try {
-            Redis::zadd($key, microtime(true), $ticketPayload);
+            Redis::zadd($key, $joinedAt, $ticketPayload);
         } catch (\Throwable $e) {
             // Fallback to cache array if Redis extension or service is connecting locally
             $existing = Cache::get($key, []);
@@ -45,7 +60,7 @@ class MatchingEngine
                 'vibe' => $vibe,
                 'mode' => $mode,
                 'lang' => $lang,
-                'joined_at' => microtime(true),
+                'joined_at' => $joinedAt,
             ];
             Cache::put($key, $existing, 300);
         }
@@ -111,13 +126,65 @@ class MatchingEngine
         }
     }
 
+    /**
+     * Relaxed low-traffic matchmaking: after waiting on exact vibe, scan other vibes in the same mode.
+     */
+    public function attemptRelaxedMatch(
+        string $ticketId,
+        string $userId,
+        string $originalVibe = 'Chill',
+        string $mode = 'text',
+        string $lang = 'en',
+        string $pool = 'standard'
+    ): ?Room {
+        $lockKey = "match_lock:{$pool}:relaxed:{$mode}";
+
+        try {
+            return Cache::lock($lockKey, 5)->block(5, function () use ($ticketId, $userId, $originalVibe, $mode, $lang, $pool) {
+                $orderedVibes = array_values(array_unique([$originalVibe, ...self::VIBES]));
+                $originalKey = $this->getQueueKey($pool, $originalVibe, $mode, $lang);
+
+                foreach ($orderedVibes as $candidateVibe) {
+                    $room = $this->findAndPair(
+                        ticketId: $ticketId,
+                        userId: $userId,
+                        vibe: $candidateVibe,
+                        mode: $mode,
+                        lang: $lang,
+                        pool: $pool,
+                        originQueueKey: $originalKey
+                    );
+
+                    if ($room) {
+                        return $room;
+                    }
+                }
+
+                return null;
+            });
+        } catch (LockTimeoutException $e) {
+            return null;
+        }
+    }
+
+    /**
+     * Retrieve metadata for an enqueued ticket.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function getTicketMeta(string $ticketId): ?array
+    {
+        return Cache::get("ticket_meta:{$ticketId}");
+    }
+
     protected function findAndPair(
         string $ticketId,
         string $userId,
         string $vibe,
         string $mode,
         string $lang,
-        string $pool
+        string $pool,
+        ?string $originQueueKey = null
     ): ?Room {
         $key = $this->getQueueKey($pool, $vibe, $mode, $lang);
         $candidates = [];
@@ -150,9 +217,12 @@ class MatchingEngine
                 continue;
             }
 
-            // Compatible pair found! Remove both from queue
+            // Compatible pair found! Remove both from queue(s)
             $this->removeCandidate($key, $candidate);
             $this->removeTicket($key, $ticketId);
+            if ($originQueueKey && $originQueueKey !== $key) {
+                $this->removeTicket($originQueueKey, $ticketId);
+            }
 
             // Create live Room for both peers
             $room = Room::create([
@@ -160,6 +230,8 @@ class MatchingEngine
                 'vibe' => $vibe,
                 'started_at' => now(),
             ]);
+
+            $this->attachParticipants($room, [(string) $candidate['user_id'], $userId]);
 
             // Save match for the waiting user's ticket
             Cache::put("ticket_match:{$candidate['ticket_id']}", [
@@ -172,6 +244,35 @@ class MatchingEngine
         }
 
         return null;
+    }
+
+    /**
+     * Attach valid User records to room_participants pivot table.
+     *
+     * @param  list<string>  $userIds
+     */
+    protected function attachParticipants(Room $room, array $userIds): void
+    {
+        $numericIds = array_values(array_unique(array_map(
+            'intval',
+            array_filter($userIds, fn (string $id): bool => ctype_digit($id))
+        )));
+
+        if ($numericIds === []) {
+            return;
+        }
+
+        $existingIds = User::whereIn('id', $numericIds)->pluck('id')->all();
+        $now = now();
+        $syncPayload = [];
+
+        foreach ($existingIds as $id) {
+            $syncPayload[$id] = ['joined_at' => $now];
+        }
+
+        if ($syncPayload !== []) {
+            $room->participants()->syncWithoutDetaching($syncPayload);
+        }
     }
 
     /**

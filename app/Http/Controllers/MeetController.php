@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Domain\Connections\Services\ConnectionService;
 use App\Domain\Matching\Services\MatchingEngine;
+use App\Domain\Matching\Services\PresenceService;
 use App\Domain\Moderation\Models\Report;
 use App\Domain\Moderation\Models\Sanction;
 use App\Domain\Moderation\Services\ModerationQueueService;
@@ -27,6 +28,7 @@ class MeetController extends Controller
 {
     public function __construct(
         protected MatchingEngine $matchingEngine,
+        protected PresenceService $presenceService,
         protected TurnCredentialService $turnService,
         protected SentinelService $sentinelService,
         protected ModerationQueueService $moderationService,
@@ -39,8 +41,12 @@ class MeetController extends Controller
      */
     public function index(Request $request): Response
     {
+        if ($request->user()) {
+            $this->presenceService->touch($request->user());
+        }
+
         return Inertia::render('Welcome', [
-            'onlineCount' => 1284,
+            'onlineCount' => $this->presenceService->onlineCount(),
             'defaultVibe' => 'Chill',
         ]);
     }
@@ -58,16 +64,27 @@ class MeetController extends Controller
             'companion' => 'nullable|boolean',
         ]);
 
-        $ticketId = $validated['ticket_id'] ?? (string) Str::uuid();
-        $userId = $validated['user_id'] ?? (string) ($request->user()?->id ?? session()->getId());
+        $user = $request->user();
+        if ($user) {
+            $this->presenceService->touch($user);
+        }
 
-        // Instant test companion room if requested or solo testing
-        if (! empty($validated['companion'])) {
+        $ticketId = $validated['ticket_id'] ?? (string) Str::uuid();
+        $userId = (string) ($validated['user_id'] ?? $user?->id ?? session()->getId());
+
+        // Instant test companion room only in local/testing environments
+        if (! empty($validated['companion']) && app()->environment(['local', 'testing'])) {
             $room = Room::create([
                 'type' => $validated['mode'],
                 'vibe' => $validated['vibe'],
                 'started_at' => now(),
             ]);
+
+            if ($user) {
+                $room->participants()->syncWithoutDetaching([
+                    $user->id => ['joined_at' => now()],
+                ]);
+            }
 
             return response()->json([
                 'status' => 'matched',
@@ -111,6 +128,10 @@ class MeetController extends Controller
             return response()->json(['status' => 'invalid'], 400);
         }
 
+        if ($request->user()) {
+            $this->presenceService->touch($request->user());
+        }
+
         $match = $this->matchingEngine->getTicketMatch($ticketId);
         if ($match) {
             return response()->json([
@@ -123,9 +144,36 @@ class MeetController extends Controller
 
         $this->matchingEngine->heartbeat($ticketId);
 
+        $meta = $this->matchingEngine->getTicketMeta($ticketId);
+        $shouldRelax = $request->boolean('relax')
+            || ($meta && (microtime(true) - (float) ($meta['joined_at'] ?? microtime(true))) >= 8.0);
+
+        if ($shouldRelax && $meta) {
+            $room = $this->matchingEngine->attemptRelaxedMatch(
+                ticketId: $ticketId,
+                userId: (string) $meta['user_id'],
+                originalVibe: (string) $meta['vibe'],
+                mode: (string) $meta['mode'],
+                lang: (string) ($meta['lang'] ?? 'en'),
+                pool: (string) ($meta['pool'] ?? 'standard')
+            );
+
+            if ($room) {
+                return response()->json([
+                    'status' => 'matched',
+                    'room_id' => $room->id,
+                    'vibe' => $room->vibe,
+                    'mode' => $room->type,
+                    'relaxed' => true,
+                ]);
+            }
+        }
+
         return response()->json([
             'status' => 'waiting',
             'ticket_id' => $ticketId,
+            'relaxed' => $shouldRelax,
+            'online_count' => $this->presenceService->onlineCount(),
         ]);
     }
 
