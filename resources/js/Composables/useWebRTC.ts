@@ -27,6 +27,7 @@ export function useWebRTC() {
   let offerSent = false;
   let readyRetryTimer: ReturnType<typeof setInterval> | null = null;
   let maskDrawTimer: ReturnType<typeof setInterval> | null = null;
+  let maskSourceVideo: HTMLVideoElement | null = null;
   let rawVideoTrack: MediaStreamTrack | null = null;
   let maskCanvasStream: MediaStream | null = null;
   let signalSender: ((type: SignalType, payload: any) => void) | null = null;
@@ -50,6 +51,11 @@ export function useWebRTC() {
       clearInterval(maskDrawTimer);
       maskDrawTimer = null;
     }
+    if (maskSourceVideo) {
+      maskSourceVideo.pause();
+      maskSourceVideo.srcObject = null;
+      maskSourceVideo = null;
+    }
     if (maskCanvasStream) {
       maskCanvasStream.getTracks().forEach((t) => t.stop());
       maskCanvasStream = null;
@@ -60,17 +66,17 @@ export function useWebRTC() {
    * Build a live pixelated retro-mask video stream from a raw camera stream using an offscreen canvas.
    */
   function createMaskedStream(rawStream: MediaStream): MediaStream {
-    if (typeof document === 'undefined') return rawStream;
+    if (typeof document === 'undefined') {
+      isMaskMode.value = false;
+      return rawStream;
+    }
     const videoTrack = rawStream.getVideoTracks()[0];
-    if (!videoTrack) return rawStream;
+    if (!videoTrack) {
+      isMaskMode.value = false;
+      return rawStream;
+    }
 
     rawVideoTrack = videoTrack;
-    const sourceVideo = document.createElement('video');
-    sourceVideo.srcObject = new MediaStream([videoTrack]);
-    sourceVideo.muted = true;
-    sourceVideo.playsInline = true;
-    sourceVideo.play().catch(() => {});
-
     const smallCanvas = document.createElement('canvas');
     smallCanvas.width = 40;
     smallCanvas.height = 30;
@@ -82,10 +88,18 @@ export function useWebRTC() {
     const outCtx = outputCanvas.getContext('2d');
 
     if (!smallCtx || !outCtx || typeof outputCanvas.captureStream !== 'function') {
+      isMaskMode.value = false;
       return rawStream;
     }
 
     stopMaskCanvas();
+    const sourceVideo = document.createElement('video');
+    sourceVideo.srcObject = new MediaStream([videoTrack]);
+    sourceVideo.muted = true;
+    sourceVideo.playsInline = true;
+    sourceVideo.play().catch(() => {});
+    maskSourceVideo = sourceVideo;
+
     maskDrawTimer = setInterval(() => {
       if (sourceVideo.readyState >= 2) {
         smallCtx.drawImage(sourceVideo, 0, 0, smallCanvas.width, smallCanvas.height);
@@ -96,7 +110,10 @@ export function useWebRTC() {
 
     maskCanvasStream = outputCanvas.captureStream(24);
     const combined = new MediaStream();
-    maskCanvasStream.getVideoTracks().forEach((t) => combined.addTrack(t));
+    maskCanvasStream.getVideoTracks().forEach((t) => {
+      t.enabled = isCamActive.value;
+      combined.addTrack(t);
+    });
     rawStream.getAudioTracks().forEach((t) => combined.addTrack(t));
     return combined;
   }
@@ -109,6 +126,7 @@ export function useWebRTC() {
     stopMaskCanvas();
 
     if (rawVideoTrack && rawVideoTrack.readyState === 'live') {
+      rawVideoTrack.enabled = isCamActive.value;
       const audioTracks = localStream.value ? localStream.value.getAudioTracks() : [];
       localStream.value = new MediaStream([rawVideoTrack, ...audioTracks]);
 
@@ -125,6 +143,30 @@ export function useWebRTC() {
     }
   }
 
+  async function applyMask() {
+    if (isMaskMode.value || !localStream.value) return;
+    const currentVideo = rawVideoTrack && rawVideoTrack.readyState === 'live'
+      ? rawVideoTrack
+      : localStream.value.getVideoTracks()[0];
+    if (!currentVideo) return;
+
+    isMaskMode.value = true;
+    const masked = createMaskedStream(new MediaStream([currentVideo, ...localStream.value.getAudioTracks()]));
+    localStream.value = masked;
+    const maskedVideoTrack = masked.getVideoTracks()[0];
+
+    if (peerConnection && maskedVideoTrack) {
+      const videoSender = peerConnection.getSenders().find((s) => s.track?.kind === 'video');
+      if (videoSender) {
+        try {
+          await videoSender.replaceTrack(maskedVideoTrack);
+        } catch (err) {
+          console.warn('Failed to swap to masked video track:', err);
+        }
+      }
+    }
+  }
+
   function requestUnmask() {
     unmaskRequestedByMe.value = true;
     if (unmaskRequestedByPeer.value) {
@@ -136,6 +178,7 @@ export function useWebRTC() {
   }
 
   function acceptUnmask() {
+    if (!unmaskRequestedByPeer.value) return;
     signalSender?.('unmask_accept', {});
     applyUnmask();
   }
@@ -174,7 +217,7 @@ export function useWebRTC() {
     if (initiatorRole && peerConnection) {
       await sendOffer(true);
     } else {
-      signalSender?.('ready', { initiator: initiatorRole, retry: true });
+      signalSender?.('ready', { initiator: initiatorRole, iceRestart: true });
     }
   }
 
@@ -374,7 +417,9 @@ export function useWebRTC() {
     }
 
     if (signalType === 'unmask_accept') {
-      await applyUnmask();
+      if (unmaskRequestedByMe.value) {
+        await applyUnmask();
+      }
       return;
     }
 
@@ -385,7 +430,9 @@ export function useWebRTC() {
 
     try {
       if (signalType === 'ready') {
-        if (initiatorRole && !peerConnection.remoteDescription && peerConnection.signalingState === 'stable') {
+        if (initiatorRole && payload?.iceRestart === true) {
+          await sendOffer(true);
+        } else if (initiatorRole && !peerConnection.remoteDescription && peerConnection.signalingState === 'stable') {
           await sendOffer();
         } else if (!initiatorRole && !peerConnection.remoteDescription && !offerSent && signalSender) {
           if (!payload?.reply) {
@@ -432,6 +479,9 @@ export function useWebRTC() {
       if (videoTrack) {
         videoTrack.enabled = !videoTrack.enabled;
         isCamActive.value = videoTrack.enabled;
+        if (rawVideoTrack) {
+          rawVideoTrack.enabled = isCamActive.value;
+        }
       }
     }
   }
@@ -450,7 +500,7 @@ export function useWebRTC() {
     if (isMaskMode.value) {
       requestUnmask();
     } else {
-      isMaskMode.value = true;
+      applyMask();
     }
   }
 

@@ -194,6 +194,7 @@ class MatchingEngine
             'video' => 0,
             'mask' => 0,
         ];
+        $useRedis = config('cache.default') === 'redis';
 
         foreach (array_keys($counts) as $mode) {
             $seenTickets = [];
@@ -202,27 +203,25 @@ class MatchingEngine
                 $key = $this->getQueueKey($pool, $vibe, $mode, $lang);
                 $candidates = [];
 
-                try {
-                    $rawCandidates = Redis::zrange($key, 0, -1);
-                    foreach ($rawCandidates as $raw) {
-                        $decoded = json_decode($raw, true);
-                        if (is_array($decoded)) {
-                            $candidates[] = $decoded;
+                if ($useRedis) {
+                    try {
+                        $rawCandidates = Redis::zrange($key, 0, -1);
+                        foreach ($rawCandidates as $raw) {
+                            $decoded = json_decode($raw, true);
+                            if (is_array($decoded)) {
+                                $candidates[] = $decoded;
+                            }
                         }
+                    } catch (\Throwable $e) {
+                        $candidates = array_values(Cache::get($key, []));
                     }
-                } catch (\Throwable $e) {
+                } else {
                     $candidates = array_values(Cache::get($key, []));
                 }
 
                 foreach ($candidates as $candidate) {
                     $ticketId = (string) ($candidate['ticket_id'] ?? '');
-                    if ($ticketId === '') {
-                        continue;
-                    }
-
-                    if (! Cache::has("ticket_alive:{$ticketId}")) {
-                        $this->removeCandidate($key, $candidate);
-
+                    if ($ticketId === '' || ! Cache::has("ticket_alive:{$ticketId}")) {
                         continue;
                     }
 

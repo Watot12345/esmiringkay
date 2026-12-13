@@ -20,6 +20,10 @@ class AccountController extends Controller
             ], 422);
         }
 
+        $request->merge([
+            'email' => strtolower(trim((string) $request->input('email'))),
+        ]);
+
         $validated = $request->validate([
             'display_name' => 'required|string|min:2|max:40',
             'email' => ['required', 'email', 'max:255', Rule::unique('users', 'email')->ignore($user->id)],
@@ -29,7 +33,7 @@ class AccountController extends Controller
         $user->update([
             'name' => $validated['display_name'],
             'display_name' => $validated['display_name'],
-            'email' => strtolower(trim($validated['email'])),
+            'email' => $validated['email'],
             'password' => $validated['password'],
             'is_guest' => false,
         ]);
@@ -83,6 +87,7 @@ class AccountController extends Controller
 
         return response()->json([
             'success' => true,
+            'csrf_token' => csrf_token(),
         ]);
     }
 }

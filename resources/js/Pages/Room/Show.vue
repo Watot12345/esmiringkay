@@ -60,10 +60,12 @@ const {
 const localVideoRef = ref<HTMLVideoElement | null>(null);
 const remoteVideoRef = ref<HTMLVideoElement | null>(null);
 const endReason = ref<string | null>(null);
+const roomEndedByServer = ref(false);
 const isFindingNext = ref(false);
 const nextSecondsWaiting = ref(0);
 let nextPollInterval: any = null;
 let nextTimerInterval: any = null;
+let nextAbortController: AbortController | null = null;
 let roomLeftCleanly = false;
 
 const hasRemoteVideo = computed(() => {
@@ -131,6 +133,8 @@ function setupEcho() {
   roomChannel.listen('WebRtcSignal', handleIncomingSignal);
 
   const handleRoomEnded = (data?: { reason?: string }) => {
+    if (roomLeftCleanly || isFindingNext.value) return;
+    roomEndedByServer.value = true;
     endReason.value = data?.reason ?? 'skip';
     showPostCall.value = true;
   };
@@ -146,7 +150,7 @@ function setupEcho() {
 }
 
 function handlePageHide() {
-  if (roomLeftCleanly || showPostCall.value || typeof navigator === 'undefined') return;
+  if (roomLeftCleanly || roomEndedByServer.value || typeof navigator === 'undefined') return;
   roomLeftCleanly = true;
   if (typeof navigator.sendBeacon === 'function') {
     navigator.sendBeacon(`/room/${props.room.id}/leave`);
@@ -183,6 +187,7 @@ onMounted(async () => {
 watch(localStream, (newStream) => {
   if (newStream && localVideoRef.value && newStream.getVideoTracks().length > 0) {
     localVideoRef.value.srcObject = newStream;
+    localVideoRef.value.play().catch(() => {});
   }
 });
 
@@ -194,6 +199,10 @@ watch(remoteStream, (newStream) => {
 }, { immediate: true });
 
 function cancelNextSearch() {
+  if (nextAbortController) {
+    nextAbortController.abort();
+    nextAbortController = null;
+  }
   if (nextPollInterval) clearInterval(nextPollInterval);
   if (nextTimerInterval) clearInterval(nextTimerInterval);
   nextPollInterval = null;
@@ -203,6 +212,7 @@ function cancelNextSearch() {
 }
 
 onUnmounted(() => {
+  handlePageHide();
   if (timerInterval) clearInterval(timerInterval);
   cancelNextSearch();
   if (typeof window !== 'undefined') {
@@ -367,11 +377,19 @@ async function handleReport() {
 }
 
 async function handleNextMatch() {
+  cancelNextSearch();
   roomLeftCleanly = true;
   showPostCall.value = false;
+  if (roomChannel && typeof window !== 'undefined' && (window as any).Echo) {
+    (window as any).Echo.leave(`room.${props.room.id}`);
+    roomChannel = null;
+  }
   closePeerConnection();
   isFindingNext.value = true;
   nextSecondsWaiting.value = 0;
+
+  const controller = new AbortController();
+  nextAbortController = controller;
 
   nextTimerInterval = setInterval(() => {
     nextSecondsWaiting.value++;
@@ -380,12 +398,15 @@ async function handleNextMatch() {
   try {
     const res = await fetch(`/room/${props.room.id}/next`, {
       method: 'POST',
+      signal: controller.signal,
       headers: {
         'Content-Type': 'application/json',
         'Accept': 'application/json',
         'X-CSRF-TOKEN': (document.querySelector('meta[name="csrf-token"]') as HTMLMetaElement)?.content || '',
       },
     });
+
+    if (controller.signal.aborted) return;
 
     if (!res.ok) {
       cancelNextSearch();
@@ -394,6 +415,8 @@ async function handleNextMatch() {
     }
 
     const data = await res.json();
+    if (controller.signal.aborted) return;
+
     if (data.status === 'matched' && data.room_id) {
       cancelNextSearch();
       router.visit(`/room/${data.room_id}`);
@@ -403,25 +426,31 @@ async function handleNextMatch() {
     if (data.status === 'waiting' && data.ticket_id) {
       const ticketId = data.ticket_id;
       nextPollInterval = setInterval(async () => {
+        if (controller.signal.aborted) return;
         try {
           const relaxParam = nextSecondsWaiting.value >= 8 ? '&relax=1' : '';
           const pollRes = await fetch(`/match/status?ticket_id=${ticketId}${relaxParam}`, {
+            signal: controller.signal,
             headers: { 'Accept': 'application/json' },
           });
+          if (controller.signal.aborted) return;
           if (pollRes.ok) {
             const pollData = await pollRes.json();
-            if (pollData.status === 'matched' && pollData.room_id) {
+            if (pollData.status === 'matched' && pollData.room_id && !controller.signal.aborted) {
               cancelNextSearch();
               router.visit(`/room/${pollData.room_id}`);
             }
           }
-        } catch (err) {
-          console.error('Next match polling error:', err);
+        } catch (err: any) {
+          if (err?.name !== 'AbortError') {
+            console.error('Next match polling error:', err);
+          }
         }
       }, 1000);
       return;
     }
-  } catch (e) {
+  } catch (e: any) {
+    if (e?.name === 'AbortError') return;
     console.error('Failed 1-tap next:', e);
   }
 

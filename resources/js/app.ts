@@ -15,9 +15,14 @@ const hostname = typeof window !== 'undefined' ? window.location.hostname : 'loc
 const isDev = hostname === 'localhost' || hostname === '127.0.0.1';
 const wsPort = isDev ? 8080 : (isHttps ? 443 : (window.location.port ? Number(window.location.port) : 80));
 
+const runtimeReverbKey =
+  typeof document !== 'undefined'
+    ? (document.querySelector('meta[name="reverb-app-key"]') as HTMLMetaElement)?.content || ''
+    : '';
+
 configureEcho({
   broadcaster: 'reverb',
-  key: import.meta.env.VITE_REVERB_APP_KEY || 'qsgvmwadpmdqqovwougw',
+  key: runtimeReverbKey || import.meta.env.VITE_REVERB_APP_KEY || '',
   wsHost: hostname,
   wsPort: wsPort,
   wssPort: wsPort,

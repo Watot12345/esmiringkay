@@ -29,6 +29,10 @@ class EnsureGuestUser
 
     public function handle(Request $request, Closure $next): Response
     {
+        if ($request->is('account/login', 'account/logout')) {
+            return $next($request);
+        }
+
         if (! Auth::check()) {
             $handle = $this->generateHandle();
 

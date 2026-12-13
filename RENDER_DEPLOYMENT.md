@@ -32,15 +32,15 @@ If Render asks for a credit card during Blueprint import, use this manual method
    - `APP_NAME` = `Emiringkay`
    - `APP_ENV` = `production`
    - `APP_DEBUG` = `false`
-   - `APP_KEY` = `base64:lIaIQLTRzpkDFv/Rv7a2UY7yKMjReXWj2KaOSd4aeao=` *(or generate your own)*
+   - `APP_KEY` = `<generate via php artisan key:generate --show>`
    - `DB_CONNECTION` = `sqlite`
    - `BROADCAST_CONNECTION` = `reverb`
    - `QUEUE_CONNECTION` = `database`
    - `SESSION_DRIVER` = `database`
    - `CACHE_STORE` = `database`
    - `REVERB_APP_ID` = `759439`
-   - `REVERB_APP_KEY` = `qsgvmwadpmdqqovwougw`
-   - `REVERB_APP_SECRET` = `uhusoopdvye1o9opnju8`
+   - `REVERB_APP_KEY` = `<generate random string>`
+   - `REVERB_APP_SECRET` = `<generate random secret>`
    - `REVERB_HOST` = `0.0.0.0`
    - `REVERB_PORT` = `8080`
    - `REVERB_SCHEME` = `http`
@@ -69,6 +69,8 @@ SQLite resets whenever Render restarts or redeploys. To keep user accounts, Circ
 2. **Fast Matchmaking & Presence Cache** (Free tier on [Upstash Redis](https://upstash.com)):
    - `CACHE_STORE` = `redis`
    - `REDIS_URL` = `rediss://default:pass@host:6379`
+   - `REDIS_DB` = `0`
+   - `REDIS_CACHE_DB` = `0` *(required for Upstash, which only supports DB 0)*
 3. **Cross-Network Video Relay (TURN)** (Free tier on [Metered.ca](https://www.metered.ca/tools/openrelay/) or [Cloudflare Calls](https://developers.cloudflare.com/calls/)):
    - `TURN_URL` = `turn:your-turn-host:3478`
    - `TURN_SECRET` = `<your-turn-shared-secret>`
