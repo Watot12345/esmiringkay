@@ -1002,28 +1002,38 @@ async function handleNextMatch() {
     <!-- Bottom Controls Bar (Activities, Mic, Cam, Mask, Keep, Report per 06-ui-ux-structure.md) -->
     <footer class="h-16 px-4 bg-surface border-t border-border flex items-center justify-between z-20 shrink-0">
       <div class="flex items-center gap-2">
-        <!-- Media Controls for Video/Mask mode -->
+        <!-- Media Controls for Video/Mask mode (icon-only circular controls) -->
         <template v-if="room.type !== 'text'">
           <button
+            type="button"
             @click="toggleMic"
+            :title="isMicActive ? 'Mute microphone' : 'Unmute microphone'"
+            :aria-label="isMicActive ? 'Mute microphone' : 'Unmute microphone'"
+            :aria-pressed="!isMicActive"
             :class="[
-              'px-3 py-1.5 rounded-pill border text-xs font-medium transition flex items-center gap-1.5',
-              isMicActive ? 'bg-surface-2 border-border text-text-base' : 'bg-danger/10 border-danger text-danger'
+              'w-10 h-10 rounded-full border transition flex items-center justify-center spring-interactive shrink-0',
+              isMicActive
+                ? 'bg-surface-2 border-border text-text-base hover:border-primary hover:text-white'
+                : 'bg-danger/15 border-danger text-danger hover:bg-danger/25'
             ]"
           >
-            <AppIcon :name="isMicActive ? 'mic' : 'mic-off'" class="w-3.5 h-3.5" />
-            <span>{{ isMicActive ? 'Mic' : 'Muted' }}</span>
+            <AppIcon :name="isMicActive ? 'mic' : 'mic-off'" class="w-4 h-4" />
           </button>
 
           <button
+            type="button"
             @click="toggleCam"
+            :title="isCamActive ? 'Turn camera off' : 'Turn camera on'"
+            :aria-label="isCamActive ? 'Turn camera off' : 'Turn camera on'"
+            :aria-pressed="!isCamActive"
             :class="[
-              'px-3 py-1.5 rounded-pill border text-xs font-medium transition flex items-center gap-1.5',
-              isCamActive ? 'bg-surface-2 border-border text-text-base' : 'bg-danger/10 border-danger text-danger'
+              'w-10 h-10 rounded-full border transition flex items-center justify-center spring-interactive shrink-0',
+              isCamActive
+                ? 'bg-surface-2 border-border text-text-base hover:border-primary hover:text-white'
+                : 'bg-danger/15 border-danger text-danger hover:bg-danger/25'
             ]"
           >
-            <AppIcon :name="isCamActive ? 'video' : 'video-off'" class="w-3.5 h-3.5" />
-            <span>{{ isCamActive ? 'Cam' : 'Off' }}</span>
+            <AppIcon :name="isCamActive ? 'video' : 'video-off'" class="w-4 h-4" />
           </button>
 
           <button
