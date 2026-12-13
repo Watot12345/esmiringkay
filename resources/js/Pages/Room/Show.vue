@@ -2,6 +2,7 @@
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
 import { router } from '@inertiajs/vue3';
 import BrandLogo from '../../Components/BrandLogo.vue';
+import LoadingScreen from '../../Components/LoadingScreen.vue';
 import { useWebRTC } from '../../Composables/useWebRTC';
 import DoodleBoard from '../../Components/Activities/DoodleBoard.vue';
 import TriviaDuel from '../../Components/Activities/TriviaDuel.vue';
@@ -41,9 +42,15 @@ const {
   isMaskMode,
   isConnected,
   isConnecting,
+  connectionFailed,
+  unmaskRequestedByMe,
+  unmaskRequestedByPeer,
   startMedia,
   initPeerConnection,
   handleSignal,
+  requestUnmask,
+  acceptUnmask,
+  retryConnection,
   toggleCam,
   toggleMic,
   toggleMask,
@@ -52,6 +59,12 @@ const {
 
 const localVideoRef = ref<HTMLVideoElement | null>(null);
 const remoteVideoRef = ref<HTMLVideoElement | null>(null);
+const endReason = ref<string | null>(null);
+const isFindingNext = ref(false);
+const nextSecondsWaiting = ref(0);
+let nextPollInterval: any = null;
+let nextTimerInterval: any = null;
+let roomLeftCleanly = false;
 
 const hasRemoteVideo = computed(() => {
   return !!(remoteStream.value && remoteStream.value.getVideoTracks().length > 0);
@@ -117,7 +130,8 @@ function setupEcho() {
   roomChannel.listen('webrtc.signal', handleIncomingSignal);
   roomChannel.listen('WebRtcSignal', handleIncomingSignal);
 
-  const handleRoomEnded = () => {
+  const handleRoomEnded = (data?: { reason?: string }) => {
+    endReason.value = data?.reason ?? 'skip';
     showPostCall.value = true;
   };
   roomChannel.listen('.room.ended', handleRoomEnded);
@@ -131,10 +145,22 @@ function setupEcho() {
   });
 }
 
+function handlePageHide() {
+  if (roomLeftCleanly || showPostCall.value || typeof navigator === 'undefined') return;
+  roomLeftCleanly = true;
+  if (typeof navigator.sendBeacon === 'function') {
+    navigator.sendBeacon(`/room/${props.room.id}/leave`);
+  }
+}
+
 onMounted(async () => {
   timerInterval = setInterval(() => {
     seconds.value++;
   }, 1000);
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('pagehide', handlePageHide);
+  }
 
   // Connect to Reverb Echo channel
   setupEcho();
@@ -154,6 +180,12 @@ onMounted(async () => {
   }
 });
 
+watch(localStream, (newStream) => {
+  if (newStream && localVideoRef.value && newStream.getVideoTracks().length > 0) {
+    localVideoRef.value.srcObject = newStream;
+  }
+});
+
 watch(remoteStream, (newStream) => {
   if (newStream && remoteVideoRef.value) {
     remoteVideoRef.value.srcObject = newStream;
@@ -161,8 +193,21 @@ watch(remoteStream, (newStream) => {
   }
 }, { immediate: true });
 
+function cancelNextSearch() {
+  if (nextPollInterval) clearInterval(nextPollInterval);
+  if (nextTimerInterval) clearInterval(nextTimerInterval);
+  nextPollInterval = null;
+  nextTimerInterval = null;
+  isFindingNext.value = false;
+  nextSecondsWaiting.value = 0;
+}
+
 onUnmounted(() => {
   if (timerInterval) clearInterval(timerInterval);
+  cancelNextSearch();
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('pagehide', handlePageHide);
+  }
   if (roomChannel && typeof window !== 'undefined' && (window as any).Echo) {
     (window as any).Echo.leave(`room.${props.room.id}`);
   }
@@ -321,15 +366,81 @@ async function handleReport() {
   router.visit('/');
 }
 
-function handleNextMatch() {
+async function handleNextMatch() {
+  roomLeftCleanly = true;
+  showPostCall.value = false;
   closePeerConnection();
+  isFindingNext.value = true;
+  nextSecondsWaiting.value = 0;
+
+  nextTimerInterval = setInterval(() => {
+    nextSecondsWaiting.value++;
+  }, 1000);
+
+  try {
+    const res = await fetch(`/room/${props.room.id}/next`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': (document.querySelector('meta[name="csrf-token"]') as HTMLMetaElement)?.content || '',
+      },
+    });
+
+    if (!res.ok) {
+      cancelNextSearch();
+      router.visit('/');
+      return;
+    }
+
+    const data = await res.json();
+    if (data.status === 'matched' && data.room_id) {
+      cancelNextSearch();
+      router.visit(`/room/${data.room_id}`);
+      return;
+    }
+
+    if (data.status === 'waiting' && data.ticket_id) {
+      const ticketId = data.ticket_id;
+      nextPollInterval = setInterval(async () => {
+        try {
+          const relaxParam = nextSecondsWaiting.value >= 8 ? '&relax=1' : '';
+          const pollRes = await fetch(`/match/status?ticket_id=${ticketId}${relaxParam}`, {
+            headers: { 'Accept': 'application/json' },
+          });
+          if (pollRes.ok) {
+            const pollData = await pollRes.json();
+            if (pollData.status === 'matched' && pollData.room_id) {
+              cancelNextSearch();
+              router.visit(`/room/${pollData.room_id}`);
+            }
+          }
+        } catch (err) {
+          console.error('Next match polling error:', err);
+        }
+      }, 1000);
+      return;
+    }
+  } catch (e) {
+    console.error('Failed 1-tap next:', e);
+  }
+
+  cancelNextSearch();
   router.visit('/');
 }
 </script>
 
 <template>
   <div class="h-screen w-screen bg-bg text-text-base flex flex-col justify-between overflow-hidden relative">
-    
+    <!-- 1-Tap Next Stranger Loading Overlay -->
+    <LoadingScreen
+      v-if="isFindingNext"
+      :status-text="nextSecondsWaiting >= 8 ? `Expanding search to any ${room.type} vibe...` : `Finding your next ${room.vibe} stranger...`"
+      :seconds-waiting="nextSecondsWaiting"
+      :show-companion-option="false"
+      @cancel="() => { cancelNextSearch(); router.visit('/'); }"
+    />
+
     <!-- Top Action Bar -->
     <header class="h-14 px-4 border-b border-border bg-surface/80 backdrop-blur-md flex items-center justify-between z-20 shrink-0">
       <div class="flex items-center gap-3">
@@ -353,13 +464,62 @@ function handleNextMatch() {
           🚨 Panic
         </button>
         <button
-          @click="handleSkip"
+          @click="handleNextMatch"
           class="px-4 py-1.5 text-xs font-semibold rounded-pill bg-primary hover:opacity-90 active:scale-95 text-white transition brand-glow"
         >
-          Skip ➔
+          Next ➔
         </button>
       </div>
     </header>
+
+    <!-- Weak Network Video Recovery Banner -->
+    <div
+      v-if="connectionFailed && room.type !== 'text'"
+      role="alert"
+      class="px-4 py-2 bg-danger/15 border-b border-danger/30 text-xs flex items-center justify-between gap-3 z-20"
+    >
+      <span class="text-white">Weak network — video connection dropped. You can keep chatting in text or retry video.</span>
+      <button
+        type="button"
+        @click="retryConnection"
+        class="px-3 py-1 rounded-pill bg-white/15 hover:bg-white/25 text-white font-semibold shrink-0 transition"
+      >
+        Retry Video
+      </button>
+    </div>
+
+    <!-- Mutual Unmask Banner (Mask Mode) -->
+    <div
+      v-if="room.type === 'mask' && isMaskMode && isConnected"
+      class="px-4 py-2 bg-primary/15 border-b border-primary/30 text-xs flex items-center justify-between gap-3 z-20"
+    >
+      <span v-if="unmaskRequestedByPeer" class="text-white font-medium">
+        🎭 {{ partnerName }} wants to unmask together!
+      </span>
+      <span v-else-if="unmaskRequestedByMe" class="text-[#D6D2FF]">
+        Waiting for {{ partnerName }} to accept mutual unmask...
+      </span>
+      <span v-else class="text-[#D6D2FF]">
+        🎭 Pixel Mask active — both sides stay masked until you mutually reveal.
+      </span>
+
+      <button
+        v-if="unmaskRequestedByPeer"
+        type="button"
+        @click="acceptUnmask"
+        class="px-3.5 py-1 rounded-pill bg-mint text-[#0F1020] font-bold shrink-0 hover:opacity-90 transition"
+      >
+        Reveal Together
+      </button>
+      <button
+        v-else-if="!unmaskRequestedByMe"
+        type="button"
+        @click="requestUnmask"
+        class="px-3.5 py-1 rounded-pill bg-primary text-white font-semibold shrink-0 hover:opacity-90 transition"
+      >
+        Request Unmask
+      </button>
+    </div>
 
     <!-- Main Live Body -->
     <main class="flex-1 flex flex-col md:flex-row overflow-hidden relative">
@@ -689,7 +849,9 @@ function handleNextMatch() {
     >
       <div class="bg-surface border border-border rounded-card max-w-md w-full p-6 text-center brand-glow relative">
         <BrandLogo size="sm" :animated="false" />
-        <h3 class="text-base font-display font-bold mt-3">Room Ended</h3>
+        <h3 class="text-base font-display font-bold mt-3">
+          {{ endReason === 'leave' ? `${partnerName} drifted away` : 'Room Ended' }}
+        </h3>
         <p class="text-xs text-text-muted mt-1">You spent {{ formatTimer(seconds) }} in {{ room.vibe }} vibe.</p>
 
         <!-- Stress relief score (feeds core PRD metric: "I feel lighter") -->

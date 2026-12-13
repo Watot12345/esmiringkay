@@ -35,3 +35,34 @@ test('room signal endpoint accepts ready handshake signal for webrtc synchroniza
             && $event->signalType === 'ready';
     });
 });
+
+test('room signal endpoint accepts mutual unmask_request and unmask_accept signals', function () {
+    Event::fake([WebRtcSignal::class]);
+
+    $userA = User::factory()->create();
+    $userB = User::factory()->create();
+
+    $room = Room::create([
+        'type' => 'mask',
+        'vibe' => 'Spark',
+        'started_at' => now(),
+    ]);
+    $room->participants()->attach([$userA->id, $userB->id]);
+
+    $this->actingAs($userA)
+        ->postJson("/room/{$room->id}/signal", [
+            'signalType' => 'unmask_request',
+            'payload' => [],
+        ])
+        ->assertOk();
+
+    $this->actingAs($userB)
+        ->postJson("/room/{$room->id}/signal", [
+            'signalType' => 'unmask_accept',
+            'payload' => [],
+        ])
+        ->assertOk();
+
+    Event::assertDispatched(WebRtcSignal::class, fn ($e) => $e->signalType === 'unmask_request' && $e->senderId === (string) $userA->id);
+    Event::assertDispatched(WebRtcSignal::class, fn ($e) => $e->signalType === 'unmask_accept' && $e->senderId === (string) $userB->id);
+});

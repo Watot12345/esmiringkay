@@ -219,7 +219,7 @@ class MeetController extends Controller
     public function signal(Request $request, string $id): JsonResponse
     {
         $validated = $request->validate([
-            'signalType' => 'required|string|in:ready,offer,answer,candidate',
+            'signalType' => 'required|string|in:ready,offer,answer,candidate,unmask_request,unmask_accept',
             'payload' => 'nullable|array',
             'sender_id' => 'nullable|string',
         ]);

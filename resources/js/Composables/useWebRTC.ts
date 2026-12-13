@@ -15,16 +15,24 @@ export function useWebRTC() {
   const isMaskMode = ref(false);
   const isConnecting = ref(false);
   const isConnected = ref(false);
+  const connectionFailed = ref(false);
+  const unmaskRequestedByMe = ref(false);
+  const unmaskRequestedByPeer = ref(false);
+
+  type SignalType = 'ready' | 'offer' | 'answer' | 'candidate' | 'unmask_request' | 'unmask_accept';
 
   let peerConnection: RTCPeerConnection | null = null;
   let currentRoomId: string | null = null;
   let initiatorRole = false;
   let offerSent = false;
   let readyRetryTimer: ReturnType<typeof setInterval> | null = null;
-  let signalSender: ((type: 'ready' | 'offer' | 'answer' | 'candidate', payload: any) => void) | null = null;
+  let maskDrawTimer: ReturnType<typeof setInterval> | null = null;
+  let rawVideoTrack: MediaStreamTrack | null = null;
+  let maskCanvasStream: MediaStream | null = null;
+  let signalSender: ((type: SignalType, payload: any) => void) | null = null;
   const candidateQueue: any[] = [];
   const pendingSignals: Array<{
-    signalType: 'ready' | 'offer' | 'answer' | 'candidate';
+    signalType: SignalType;
     payload: any;
     onAnswerCallback?: (answer: RTCSessionDescriptionInit) => void;
   }> = [];
@@ -35,6 +43,101 @@ export function useWebRTC() {
       clearInterval(readyRetryTimer);
       readyRetryTimer = null;
     }
+  }
+
+  function stopMaskCanvas() {
+    if (maskDrawTimer) {
+      clearInterval(maskDrawTimer);
+      maskDrawTimer = null;
+    }
+    if (maskCanvasStream) {
+      maskCanvasStream.getTracks().forEach((t) => t.stop());
+      maskCanvasStream = null;
+    }
+  }
+
+  /**
+   * Build a live pixelated retro-mask video stream from a raw camera stream using an offscreen canvas.
+   */
+  function createMaskedStream(rawStream: MediaStream): MediaStream {
+    if (typeof document === 'undefined') return rawStream;
+    const videoTrack = rawStream.getVideoTracks()[0];
+    if (!videoTrack) return rawStream;
+
+    rawVideoTrack = videoTrack;
+    const sourceVideo = document.createElement('video');
+    sourceVideo.srcObject = new MediaStream([videoTrack]);
+    sourceVideo.muted = true;
+    sourceVideo.playsInline = true;
+    sourceVideo.play().catch(() => {});
+
+    const smallCanvas = document.createElement('canvas');
+    smallCanvas.width = 40;
+    smallCanvas.height = 30;
+    const smallCtx = smallCanvas.getContext('2d');
+
+    const outputCanvas = document.createElement('canvas');
+    outputCanvas.width = 320;
+    outputCanvas.height = 240;
+    const outCtx = outputCanvas.getContext('2d');
+
+    if (!smallCtx || !outCtx || typeof outputCanvas.captureStream !== 'function') {
+      return rawStream;
+    }
+
+    stopMaskCanvas();
+    maskDrawTimer = setInterval(() => {
+      if (sourceVideo.readyState >= 2) {
+        smallCtx.drawImage(sourceVideo, 0, 0, smallCanvas.width, smallCanvas.height);
+        outCtx.imageSmoothingEnabled = false;
+        outCtx.drawImage(smallCanvas, 0, 0, outputCanvas.width, outputCanvas.height);
+      }
+    }, 42); // ~24fps
+
+    maskCanvasStream = outputCanvas.captureStream(24);
+    const combined = new MediaStream();
+    maskCanvasStream.getVideoTracks().forEach((t) => combined.addTrack(t));
+    rawStream.getAudioTracks().forEach((t) => combined.addTrack(t));
+    return combined;
+  }
+
+  async function applyUnmask() {
+    if (!isMaskMode.value) return;
+    isMaskMode.value = false;
+    unmaskRequestedByMe.value = false;
+    unmaskRequestedByPeer.value = false;
+    stopMaskCanvas();
+
+    if (rawVideoTrack && rawVideoTrack.readyState === 'live') {
+      const audioTracks = localStream.value ? localStream.value.getAudioTracks() : [];
+      localStream.value = new MediaStream([rawVideoTrack, ...audioTracks]);
+
+      if (peerConnection) {
+        const videoSender = peerConnection.getSenders().find((s) => s.track?.kind === 'video');
+        if (videoSender) {
+          try {
+            await videoSender.replaceTrack(rawVideoTrack);
+          } catch (err) {
+            console.warn('Failed to swap to raw video track:', err);
+          }
+        }
+      }
+    }
+  }
+
+  function requestUnmask() {
+    unmaskRequestedByMe.value = true;
+    if (unmaskRequestedByPeer.value) {
+      signalSender?.('unmask_accept', {});
+      applyUnmask();
+    } else {
+      signalSender?.('unmask_request', {});
+    }
+  }
+
+  function acceptUnmask() {
+    signalSender?.('unmask_accept', {});
+    applyUnmask();
   }
 
   async function flushCandidateQueue() {
@@ -49,18 +152,29 @@ export function useWebRTC() {
     }
   }
 
-  async function sendOffer() {
+  async function sendOffer(iceRestart = false) {
     if (!peerConnection || !signalSender) return;
     try {
       const offer = await peerConnection.createOffer({
         offerToReceiveAudio: true,
         offerToReceiveVideo: true,
+        iceRestart,
       });
       await peerConnection.setLocalDescription(offer);
       offerSent = true;
       signalSender('offer', { type: offer.type, sdp: offer.sdp });
     } catch (err) {
       console.error('Failed to create/send WebRTC offer:', err);
+    }
+  }
+
+  async function retryConnection() {
+    connectionFailed.value = false;
+    isConnecting.value = true;
+    if (initiatorRole && peerConnection) {
+      await sendOffer(true);
+    } else {
+      signalSender?.('ready', { initiator: initiatorRole, retry: true });
     }
   }
 
@@ -79,10 +193,11 @@ export function useWebRTC() {
     // 1. Try requested video + audio
     if (enableVideo) {
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({
+        const rawStream = await navigator.mediaDevices.getUserMedia({
           video: { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { max: 30 } },
           audio: enableAudio,
         });
+        const stream = enableMask ? createMaskedStream(rawStream) : rawStream;
         localStream.value = stream;
         isCamActive.value = true;
         isMicActive.value = enableAudio;
@@ -124,11 +239,12 @@ export function useWebRTC() {
     roomId: string,
     iceServers: RTCIceServer[],
     isInitiator: boolean,
-    onSignalCallback?: (type: 'ready' | 'offer' | 'answer' | 'candidate', payload: any) => void
+    onSignalCallback?: (type: SignalType, payload: any) => void
   ) {
     currentRoomId = roomId;
     initiatorRole = isInitiator;
     offerSent = false;
+    connectionFailed.value = false;
     isConnecting.value = true;
     signalSender = onSignalCallback || null;
     remoteTracks.length = 0;
@@ -178,6 +294,7 @@ export function useWebRTC() {
         remoteStream.value = new MediaStream(remoteTracks);
         isConnected.value = true;
         isConnecting.value = false;
+        connectionFailed.value = false;
         stopReadyRetries();
       };
 
@@ -193,9 +310,21 @@ export function useWebRTC() {
         if (state === 'connected') {
           isConnected.value = true;
           isConnecting.value = false;
+          connectionFailed.value = false;
           stopReadyRetries();
-        } else if (state === 'disconnected' || state === 'failed') {
+        } else if (state === 'failed') {
           isConnected.value = false;
+          isConnecting.value = false;
+          connectionFailed.value = true;
+        } else if (state === 'disconnected') {
+          isConnected.value = false;
+        }
+      };
+
+      peerConnection.oniceconnectionstatechange = () => {
+        if (peerConnection?.iceConnectionState === 'failed') {
+          connectionFailed.value = true;
+          isConnecting.value = false;
         }
       };
 
@@ -223,17 +352,32 @@ export function useWebRTC() {
     } catch (err) {
       console.error('Failed to initialize RTCPeerConnection:', err);
       isConnecting.value = false;
+      connectionFailed.value = true;
     }
   }
 
   /**
-   * Process received ready handshake, SDP offer, answer, or ICE candidate from peer.
+   * Process received ready handshake, unmask signals, SDP offer, answer, or ICE candidate from peer.
    */
   async function handleSignal(
-    signalType: 'ready' | 'offer' | 'answer' | 'candidate',
+    signalType: SignalType,
     payload: any,
     onAnswerCallback?: (answer: RTCSessionDescriptionInit) => void
   ) {
+    if (signalType === 'unmask_request') {
+      unmaskRequestedByPeer.value = true;
+      if (unmaskRequestedByMe.value) {
+        signalSender?.('unmask_accept', {});
+        await applyUnmask();
+      }
+      return;
+    }
+
+    if (signalType === 'unmask_accept') {
+      await applyUnmask();
+      return;
+    }
+
     if (!peerConnection) {
       pendingSignals.push({ signalType, payload, onAnswerCallback });
       return;
@@ -244,7 +388,6 @@ export function useWebRTC() {
         if (initiatorRole && !peerConnection.remoteDescription && peerConnection.signalingState === 'stable') {
           await sendOffer();
         } else if (!initiatorRole && !peerConnection.remoteDescription && !offerSent && signalSender) {
-          // Reply ready once so the initiator sends an offer if they joined before us
           if (!payload?.reply) {
             signalSender('ready', { initiator: false, reply: true });
           }
@@ -304,14 +447,23 @@ export function useWebRTC() {
   }
 
   function toggleMask() {
-    isMaskMode.value = !isMaskMode.value;
+    if (isMaskMode.value) {
+      requestUnmask();
+    } else {
+      isMaskMode.value = true;
+    }
   }
 
   function closePeerConnection() {
     stopReadyRetries();
+    stopMaskCanvas();
     pendingSignals.length = 0;
     candidateQueue.length = 0;
     remoteTracks.length = 0;
+    if (rawVideoTrack) {
+      rawVideoTrack.stop();
+      rawVideoTrack = null;
+    }
     if (localStream.value) {
       localStream.value.getTracks().forEach((track) => track.stop());
       localStream.value = null;
@@ -323,6 +475,9 @@ export function useWebRTC() {
     remoteStream.value = null;
     isConnected.value = false;
     isConnecting.value = false;
+    connectionFailed.value = false;
+    unmaskRequestedByMe.value = false;
+    unmaskRequestedByPeer.value = false;
   }
 
   return {
@@ -333,9 +488,15 @@ export function useWebRTC() {
     isMaskMode,
     isConnecting,
     isConnected,
+    connectionFailed,
+    unmaskRequestedByMe,
+    unmaskRequestedByPeer,
     startMedia,
     initPeerConnection,
     handleSignal,
+    requestUnmask,
+    acceptUnmask,
+    retryConnection,
     toggleCam,
     toggleMic,
     toggleMask,
