@@ -218,8 +218,8 @@ class MeetController extends Controller
     public function signal(Request $request, string $id): JsonResponse
     {
         $validated = $request->validate([
-            'signalType' => 'required|string|in:offer,answer,candidate',
-            'payload' => 'required|array',
+            'signalType' => 'required|string|in:ready,offer,answer,candidate',
+            'payload' => 'nullable|array',
             'sender_id' => 'nullable|string',
         ]);
 
@@ -236,7 +236,7 @@ class MeetController extends Controller
             roomId: $room->id,
             senderId: $senderId,
             signalType: $validated['signalType'],
-            payload: $validated['payload']
+            payload: $validated['payload'] ?? []
         ));
 
         return response()->json(['success' => true]);

@@ -18,8 +18,24 @@ export function useWebRTC() {
 
   let peerConnection: RTCPeerConnection | null = null;
   let currentRoomId: string | null = null;
-  let signalSender: ((type: 'offer' | 'answer' | 'candidate', payload: any) => void) | null = null;
+  let initiatorRole = false;
+  let offerSent = false;
+  let readyRetryTimer: ReturnType<typeof setInterval> | null = null;
+  let signalSender: ((type: 'ready' | 'offer' | 'answer' | 'candidate', payload: any) => void) | null = null;
   const candidateQueue: any[] = [];
+  const pendingSignals: Array<{
+    signalType: 'ready' | 'offer' | 'answer' | 'candidate';
+    payload: any;
+    onAnswerCallback?: (answer: RTCSessionDescriptionInit) => void;
+  }> = [];
+  const remoteTracks: MediaStreamTrack[] = [];
+
+  function stopReadyRetries() {
+    if (readyRetryTimer) {
+      clearInterval(readyRetryTimer);
+      readyRetryTimer = null;
+    }
+  }
 
   async function flushCandidateQueue() {
     if (!peerConnection || !peerConnection.remoteDescription) return;
@@ -30,6 +46,21 @@ export function useWebRTC() {
       } catch (e) {
         console.warn('Error flushing queued candidate:', e);
       }
+    }
+  }
+
+  async function sendOffer() {
+    if (!peerConnection || !signalSender) return;
+    try {
+      const offer = await peerConnection.createOffer({
+        offerToReceiveAudio: true,
+        offerToReceiveVideo: true,
+      });
+      await peerConnection.setLocalDescription(offer);
+      offerSent = true;
+      signalSender('offer', { type: offer.type, sdp: offer.sdp });
+    } catch (err) {
+      console.error('Failed to create/send WebRTC offer:', err);
     }
   }
 
@@ -87,17 +118,20 @@ export function useWebRTC() {
   }
 
   /**
-   * Initialize RTCPeerConnection with ephemeral STUN/TURN credentials.
+   * Initialize RTCPeerConnection with STUN/TURN credentials and ready handshake.
    */
   async function initPeerConnection(
     roomId: string,
     iceServers: RTCIceServer[],
     isInitiator: boolean,
-    onSignalCallback?: (type: 'offer' | 'answer' | 'candidate', payload: any) => void
+    onSignalCallback?: (type: 'ready' | 'offer' | 'answer' | 'candidate', payload: any) => void
   ) {
     currentRoomId = roomId;
+    initiatorRole = isInitiator;
+    offerSent = false;
     isConnecting.value = true;
     signalSender = onSignalCallback || null;
+    remoteTracks.length = 0;
 
     try {
       peerConnection = new RTCPeerConnection({
@@ -129,18 +163,22 @@ export function useWebRTC() {
         });
       }
 
-      // Listen for remote media tracks
+      // Listen for remote media tracks — always create a fresh MediaStream ref for Vue reactivity
       peerConnection.ontrack = (event) => {
-        if (!remoteStream.value) {
-          remoteStream.value = new MediaStream();
+        if (event.track && !remoteTracks.some((t) => t.id === event.track.id)) {
+          remoteTracks.push(event.track);
         }
         if (event.streams && event.streams[0]) {
-          remoteStream.value = event.streams[0];
-        } else if (event.track) {
-          remoteStream.value.addTrack(event.track);
+          event.streams[0].getTracks().forEach((t) => {
+            if (!remoteTracks.some((existing) => existing.id === t.id)) {
+              remoteTracks.push(t);
+            }
+          });
         }
+        remoteStream.value = new MediaStream(remoteTracks);
         isConnected.value = true;
         isConnecting.value = false;
+        stopReadyRetries();
       };
 
       // Listen for local ICE candidates to relay to peer
@@ -155,21 +193,32 @@ export function useWebRTC() {
         if (state === 'connected') {
           isConnected.value = true;
           isConnecting.value = false;
+          stopReadyRetries();
         } else if (state === 'disconnected' || state === 'failed') {
           isConnected.value = false;
         }
       };
 
-      // If initiator, generate SDP offer
-      if (isInitiator) {
-        const offer = await peerConnection.createOffer({
-          offerToReceiveAudio: true,
-          offerToReceiveVideo: true,
-        });
-        await peerConnection.setLocalDescription(offer);
-        if (signalSender) {
-          signalSender('offer', offer);
-        }
+      // Flush any signals that arrived while the user was granting camera permission
+      while (pendingSignals.length > 0) {
+        const queued = pendingSignals.shift()!;
+        await handleSignal(queued.signalType, queued.payload, queued.onAnswerCallback);
+      }
+
+      // Announce readiness so whichever peer arrived first/second synchronizes cleanly
+      if (signalSender) {
+        signalSender('ready', { initiator: isInitiator });
+
+        let attempts = 0;
+        stopReadyRetries();
+        readyRetryTimer = setInterval(() => {
+          attempts++;
+          if (isConnected.value || !peerConnection || peerConnection.remoteDescription || attempts > 8) {
+            stopReadyRetries();
+            return;
+          }
+          signalSender?.('ready', { initiator: isInitiator, retry: attempts });
+        }, 2000);
       }
     } catch (err) {
       console.error('Failed to initialize RTCPeerConnection:', err);
@@ -178,30 +227,50 @@ export function useWebRTC() {
   }
 
   /**
-   * Process received SDP offer, answer, or ICE candidate from peer.
+   * Process received ready handshake, SDP offer, answer, or ICE candidate from peer.
    */
   async function handleSignal(
-    signalType: 'offer' | 'answer' | 'candidate',
+    signalType: 'ready' | 'offer' | 'answer' | 'candidate',
     payload: any,
     onAnswerCallback?: (answer: RTCSessionDescriptionInit) => void
   ) {
-    if (!peerConnection) return;
+    if (!peerConnection) {
+      pendingSignals.push({ signalType, payload, onAnswerCallback });
+      return;
+    }
 
     try {
+      if (signalType === 'ready') {
+        if (initiatorRole && !peerConnection.remoteDescription && peerConnection.signalingState === 'stable') {
+          await sendOffer();
+        } else if (!initiatorRole && !peerConnection.remoteDescription && !offerSent && signalSender) {
+          // Reply ready once so the initiator sends an offer if they joined before us
+          if (!payload?.reply) {
+            signalSender('ready', { initiator: false, reply: true });
+          }
+        }
+        return;
+      }
+
       if (signalType === 'offer') {
+        stopReadyRetries();
         await peerConnection.setRemoteDescription(new RTCSessionDescription(normalizeSdp(payload)));
         await flushCandidateQueue();
         const answer = await peerConnection.createAnswer();
         await peerConnection.setLocalDescription(answer);
 
+        const answerPayload = { type: answer.type, sdp: answer.sdp };
         if (onAnswerCallback) {
-          onAnswerCallback(answer);
+          onAnswerCallback(answerPayload);
         } else if (signalSender) {
-          signalSender('answer', answer);
+          signalSender('answer', answerPayload);
         }
       } else if (signalType === 'answer') {
-        await peerConnection.setRemoteDescription(new RTCSessionDescription(normalizeSdp(payload)));
-        await flushCandidateQueue();
+        if (peerConnection.signalingState === 'have-local-offer') {
+          stopReadyRetries();
+          await peerConnection.setRemoteDescription(new RTCSessionDescription(normalizeSdp(payload)));
+          await flushCandidateQueue();
+        }
       } else if (signalType === 'candidate') {
         if (!peerConnection.remoteDescription) {
           candidateQueue.push(payload);
@@ -239,6 +308,10 @@ export function useWebRTC() {
   }
 
   function closePeerConnection() {
+    stopReadyRetries();
+    pendingSignals.length = 0;
+    candidateQueue.length = 0;
+    remoteTracks.length = 0;
     if (localStream.value) {
       localStream.value.getTracks().forEach((track) => track.stop());
       localStream.value = null;

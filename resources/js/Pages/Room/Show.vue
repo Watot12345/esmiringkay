@@ -57,8 +57,8 @@ const hasRemoteVideo = computed(() => {
   return !!(remoteStream.value && remoteStream.value.getVideoTracks().length > 0);
 });
 
-// Consent blur for video/camera (starts blurred per 08-workflow.md Section 2)
-const strangerUnblurred = ref(props.room.type === 'text');
+// Show peer video immediately like Omegle (user can still blur/mute/report anytime)
+const strangerUnblurred = ref(true);
 const strangerKeepType = ref<string | null>(null);
 let roomChannel: any = null;
 
@@ -401,7 +401,7 @@ function handleNextMatch() {
               <div class="w-20 h-20 rounded-full bg-gradient-to-tr from-primary to-coral flex items-center justify-center text-3xl shadow-glow">
                 {{ isMaskMode ? '🎭' : '✨' }}
               </div>
-              <span class="text-xs text-text-muted font-medium">Stranger (18+ Verified)</span>
+              <span class="text-xs text-text-muted font-medium">{{ partnerName }}</span>
               <span v-if="isConnected" class="text-[11px] text-mint font-semibold">● Peer Connected</span>
               <span v-else-if="isConnecting" class="text-[11px] text-gold font-semibold animate-pulse">Connecting...</span>
             </div>
