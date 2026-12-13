@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\AccountController;
 use App\Http\Controllers\CircleController;
 use App\Http\Controllers\MeetController;
 use App\Http\Controllers\PlazaController;
@@ -42,3 +43,8 @@ Route::post('/plaza/rooms/{id}/leave', [PlazaController::class, 'leave'])->name(
 Route::post('/plaza/rooms/{id}/moderate', [PlazaController::class, 'moderate'])->name('plaza.rooms.moderate');
 Route::post('/plaza/prompt/answer', [PlazaController::class, 'answerDailyPrompt'])->name('plaza.prompt.answer');
 Route::post('/plaza/events/{id}/rsvp', [PlazaController::class, 'rsvpEvent'])->name('plaza.events.rsvp');
+
+// 7. Optional Guest Account Claim & Login (Circle persistence across devices)
+Route::post('/account/claim', [AccountController::class, 'claim'])->middleware('throttle:10,1')->name('account.claim');
+Route::post('/account/login', [AccountController::class, 'login'])->middleware('throttle:10,1')->name('account.login');
+Route::post('/account/logout', [AccountController::class, 'logout'])->name('account.logout');

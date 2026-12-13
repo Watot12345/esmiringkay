@@ -46,3 +46,12 @@ body {
   -webkit-font-smoothing: antialiased;
   min-height: 100vh;
 }
+
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
