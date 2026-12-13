@@ -18,7 +18,7 @@ mkdir -p /var/www/html/storage/framework/sessions \
          /var/www/html/database
 
 # Dump environment variables to .env so both CLI and PHP-FPM have full access
-printenv | grep -E '^(APP_|DB_|DATABASE_|CACHE_|QUEUE_|SESSION_|REVERB_|VITE_|LOG_|TURN_)' > /var/www/html/.env || true
+printenv | grep -E '^(APP_|DB_|DATABASE_|CACHE_|QUEUE_|SESSION_|BROADCAST_|REDIS_|REVERB_|VITE_|LOG_|TURN_)' > /var/www/html/.env || true
 
 # Ensure APP_KEY exists in environment or .env
 if ! grep -q "^APP_KEY=base64:" /var/www/html/.env; then

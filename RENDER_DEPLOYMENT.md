@@ -56,3 +56,20 @@ If Render asks for a credit card during Blueprint import, use this manual method
 2. Go to **New +** -> **Blueprint** in Render.
 3. Select your repository. Notice the plan is now **Free** and total monthly cost is **$0**.
 4. Click **Apply**.
+
+---
+
+## Upgrading to Persistent Free Postgres + Redis + TURN (Recommended for Public Traffic)
+
+SQLite resets whenever Render restarts or redeploys. To keep user accounts, Circle Keeps, DMs, and Plaza lounges permanently (and relay video across strict 4G/5G NATs), set these environment variables in your Render Dashboard:
+
+1. **Persistent PostgreSQL** (Free tier on [Neon](https://neon.tech) or [Supabase](https://supabase.com)):
+   - `DB_CONNECTION` = `pgsql`
+   - `DATABASE_URL` = `postgresql://user:pass@host/db?sslmode=require`
+2. **Fast Matchmaking & Presence Cache** (Free tier on [Upstash Redis](https://upstash.com)):
+   - `CACHE_STORE` = `redis`
+   - `REDIS_URL` = `rediss://default:pass@host:6379`
+3. **Cross-Network Video Relay (TURN)** (Free tier on [Metered.ca](https://www.metered.ca/tools/openrelay/) or [Cloudflare Calls](https://developers.cloudflare.com/calls/)):
+   - `TURN_URL` = `turn:your-turn-host:3478`
+   - `TURN_SECRET` = `<your-turn-shared-secret>`
+4. **Rotate Secrets:** Generate fresh `APP_KEY` (`php artisan key:generate --show`), `REVERB_APP_KEY`, and `REVERB_APP_SECRET` in Render's Environment tab (never commit them to `render.yaml`).
