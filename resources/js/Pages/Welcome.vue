@@ -192,7 +192,53 @@ const vibes: VibeOption[] = [
 const selectedVibe = ref<VibeType>((props.defaultVibe as VibeType) || 'Chill');
 const selectedMode = ref<ModeType>('text');
 const isFindingMatch = ref(false);
+const isCreatingInvite = ref(false);
 const secondsWaiting = ref(0);
+
+// Omegle-style Interest Tags (up to 5 optional tags)
+const interests = ref<string[]>([]);
+const interestInput = ref('');
+const suggestedInterests = ['music', 'gaming', 'anime', 'movies', 'late-night'];
+
+function addInterest(raw?: string) {
+  const value = (raw ?? interestInput.value).trim().toLowerCase().replace(/^#+/, '');
+  if (!value || value.length > 24 || interests.value.length >= 5) {
+    if (!raw) interestInput.value = '';
+    return;
+  }
+  if (!interests.value.includes(value)) {
+    interests.value.push(value);
+  }
+  if (!raw) interestInput.value = '';
+}
+
+function removeInterest(tag: string) {
+  interests.value = interests.value.filter((t) => t !== tag);
+}
+
+function handleInterestKeydown(e: KeyboardEvent) {
+  if (e.key === 'Enter' || e.key === ',') {
+    e.preventDefault();
+    addInterest();
+  }
+}
+
+function notifyMatchFound() {
+  if (
+    typeof window !== 'undefined' &&
+    'Notification' in window &&
+    Notification.permission === 'granted' &&
+    document.hidden
+  ) {
+    try {
+      new Notification('Match found on Emiringkay', {
+        body: 'Someone just joined your room. Come say hi!',
+      });
+    } catch {
+      // Ignore notification errors in restricted contexts
+    }
+  }
+}
 
 const activeVibeData = computed(() => {
   return vibes.find((v) => v.name === selectedVibe.value) || vibes[0];
@@ -222,6 +268,44 @@ function handleCancel() {
   isFindingMatch.value = false;
   isRelaxedSearch.value = false;
   secondsWaiting.value = 0;
+}
+
+async function handleCreateInvite() {
+  if (isCreatingInvite.value) return;
+  stopPreview();
+  handleCancel();
+  isCreatingInvite.value = true;
+
+  try {
+    const csrfToken = document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content || '';
+    const res = await fetch('/room/invite', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': csrfToken,
+      },
+      body: JSON.stringify({
+        vibe: selectedVibe.value,
+        mode: selectedMode.value,
+      }),
+    });
+
+    if (res.ok) {
+      const data = await res.json();
+      if (data.invite_url && navigator.clipboard) {
+        navigator.clipboard.writeText(data.invite_url).catch(() => {});
+      }
+      if (data.room_id) {
+        router.visit(`/room/${data.room_id}`);
+        return;
+      }
+    }
+  } catch (e) {
+    console.error('Invite creation failed', e);
+  } finally {
+    isCreatingInvite.value = false;
+  }
 }
 
 async function handleMatchCompanion() {
@@ -257,6 +341,9 @@ async function handleMatchCompanion() {
 async function handleStart() {
   stopPreview();
   handleCancel();
+  if (interestInput.value.trim()) {
+    addInterest();
+  }
   isFindingMatch.value = true;
   secondsWaiting.value = 0;
   const userId = getClientId();
@@ -279,6 +366,7 @@ async function handleStart() {
         vibe: selectedVibe.value,
         mode: selectedMode.value,
         user_id: userId,
+        interests: interests.value,
       }),
     });
 
@@ -291,6 +379,7 @@ async function handleStart() {
 
     const data = await res.json();
     if (data.status === 'matched' && data.room_id) {
+      notifyMatchFound();
       setTimeout(() => {
         handleCancel();
         router.visit(`/room/${data.room_id}`);
@@ -310,6 +399,7 @@ async function handleStart() {
               liveOnlineCount.value = pollData.online_count;
             }
             if (pollData.status === 'matched' && pollData.room_id) {
+              notifyMatchFound();
               handleCancel();
               router.visit(`/room/${pollData.room_id}`);
             }
@@ -368,6 +458,7 @@ async function handleStart() {
       :show-companion-option="false"
       @cancel="handleCancel"
       @match-companion="handleMatchCompanion"
+      @create-invite="handleCreateInvite"
     />
 
     <!-- Top Navigation Bar -->
@@ -596,17 +687,87 @@ async function handleStart() {
         </div>
       </div>
 
-      <!-- Start Button with Glowing Lantern Aura -->
-      <button
-        @click="handleStart"
-        class="relative group px-10 py-4 rounded-full bg-gradient-to-r from-[#8B7CFF] via-[#7B68EE] to-[#FF8A7A] text-white font-bold text-sm sm:text-base shadow-[0_8px_32px_rgba(139,124,255,0.45)] hover:shadow-[0_12px_42px_rgba(139,124,255,0.65)] hover:scale-105 active:scale-95 transition-all duration-300 flex items-center gap-3 overflow-hidden cursor-pointer"
-      >
-        <!-- Shimmer light sweep on button -->
-        <span class="absolute inset-0 w-1/2 h-full bg-white/20 skew-x-12 -translate-x-full group-hover:translate-x-[300%] transition-transform duration-1000 ease-in-out"></span>
+      <!-- Optional Omegle-style Interest Tags -->
+      <div class="w-full max-w-md mb-6">
+        <div class="flex items-center gap-2 bg-[#1A1B33]/85 border border-[#34376A]/70 focus-within:border-[#8B7CFF] rounded-2xl px-3 py-2 transition">
+          <AppIcon name="tag" class="w-3.5 h-3.5 text-[#8B7CFF] shrink-0" />
+          <div class="flex flex-wrap items-center gap-1.5 flex-1 min-w-0">
+            <span
+              v-for="tag in interests"
+              :key="tag"
+              class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#8B7CFF]/20 border border-[#8B7CFF]/40 text-[11px] font-medium text-white"
+            >
+              <span>{{ tag }}</span>
+              <button
+                type="button"
+                @click="removeInterest(tag)"
+                :aria-label="`Remove ${tag}`"
+                class="text-[#D6D2FF] hover:text-white"
+              >
+                <AppIcon name="x" class="w-3 h-3" />
+              </button>
+            </span>
+            <input
+              v-if="interests.length < 5"
+              v-model="interestInput"
+              @keydown="handleInterestKeydown"
+              type="text"
+              maxlength="24"
+              :placeholder="interests.length === 0 ? 'Add interests (optional, e.g. music, gaming)...' : 'Add another...'"
+              class="flex-1 min-w-[120px] bg-transparent text-xs text-white placeholder-[#A9A6CC]/60 focus:outline-none"
+            />
+          </div>
+          <button
+            v-if="interestInput.trim()"
+            type="button"
+            @click="addInterest()"
+            class="px-2 py-0.5 rounded-full bg-[#8B7CFF] text-white text-[10px] font-semibold hover:opacity-90 transition shrink-0"
+          >
+            Add
+          </button>
+        </div>
 
-        <span>Enter the Plaza</span>
-        <AppIcon name="arrow-right" class="w-4 h-4 transition-transform duration-300 group-hover:translate-x-1" />
-      </button>
+        <div class="flex flex-wrap items-center justify-center gap-1.5 mt-2">
+          <button
+            v-for="chip in suggestedInterests"
+            :key="chip"
+            type="button"
+            @click="interests.includes(chip) ? removeInterest(chip) : addInterest(chip)"
+            :class="[
+              'px-2.5 py-0.5 rounded-full text-[10px] font-medium border transition',
+              interests.includes(chip)
+                ? 'bg-[#8B7CFF]/20 border-[#8B7CFF] text-white'
+                : 'bg-[#1A1B33]/60 border-[#34376A]/60 text-[#A9A6CC] hover:text-white hover:border-[#8B7CFF]/50'
+            ]"
+          >
+            #{{ chip }}
+          </button>
+        </div>
+      </div>
+
+      <!-- Start & Invite CTA Row -->
+      <div class="flex flex-col sm:flex-row items-center gap-3">
+        <button
+          @click="handleStart"
+          class="relative group px-9 py-4 rounded-full bg-gradient-to-r from-[#8B7CFF] via-[#7B68EE] to-[#FF8A7A] text-white font-bold text-sm sm:text-base shadow-[0_8px_32px_rgba(139,124,255,0.45)] hover:shadow-[0_12px_42px_rgba(139,124,255,0.65)] hover:scale-105 active:scale-95 transition-all duration-300 flex items-center gap-3 overflow-hidden cursor-pointer"
+        >
+          <!-- Shimmer light sweep on button -->
+          <span class="absolute inset-0 w-1/2 h-full bg-white/20 skew-x-12 -translate-x-full group-hover:translate-x-[300%] transition-transform duration-1000 ease-in-out"></span>
+
+          <span>Meet Someone New</span>
+          <AppIcon name="arrow-right" class="w-4 h-4 transition-transform duration-300 group-hover:translate-x-1" />
+        </button>
+
+        <button
+          type="button"
+          @click="handleCreateInvite"
+          :disabled="isCreatingInvite"
+          class="px-5 py-3.5 rounded-full bg-[#1A1B33]/90 hover:bg-[#24264A] border border-[#34376A] hover:border-[#5EEAD4] text-[#D6D2FF] hover:text-white font-semibold text-xs sm:text-sm spring-interactive flex items-center gap-2 disabled:opacity-50 cursor-pointer"
+        >
+          <AppIcon name="link" class="w-4 h-4 text-[#5EEAD4]" />
+          <span>{{ isCreatingInvite ? 'Creating...' : 'Invite a Friend' }}</span>
+        </button>
+      </div>
 
       <span class="text-[11px] text-[#A9A6CC]/60 mt-3 flex items-center gap-1.5">
         <AppIcon name="zap" class="w-3.5 h-3.5 text-[#FFD36E]" />

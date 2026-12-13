@@ -20,6 +20,7 @@ use App\Domain\Rooms\Services\ActivityService;
 use App\Domain\Rooms\Services\TurnCredentialService;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
@@ -65,6 +66,8 @@ class MeetController extends Controller
             'ticket_id' => 'nullable|string',
             'user_id' => 'nullable|string',
             'companion' => 'nullable|boolean',
+            'interests' => 'nullable|array|max:5',
+            'interests.*' => 'string|max:24',
         ]);
 
         $user = $request->user();
@@ -74,6 +77,7 @@ class MeetController extends Controller
 
         $ticketId = $validated['ticket_id'] ?? (string) Str::uuid();
         $userId = (string) ($user?->id ?? $validated['user_id'] ?? session()->getId());
+        $interests = $this->matchingEngine->normalizeInterests($validated['interests'] ?? []);
 
         // Instant test companion room only in local/testing environments
         if (! empty($validated['companion']) && app()->environment(['local', 'testing'])) {
@@ -101,7 +105,8 @@ class MeetController extends Controller
             ticketId: $ticketId,
             userId: $userId,
             vibe: $validated['vibe'],
-            mode: $validated['mode']
+            mode: $validated['mode'],
+            interests: $interests
         );
 
         if ($room) {
@@ -119,6 +124,78 @@ class MeetController extends Controller
             'vibe' => $validated['vibe'],
             'mode' => $validated['mode'],
         ]);
+    }
+
+    /**
+     * Create a shareable private 1-on-1 room invite link so users can bring a friend directly.
+     */
+    public function createInvite(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'vibe' => 'required|string|in:Chill,Vent,Play,Spark,Debate',
+            'mode' => 'required|string|in:text,video,mask',
+        ]);
+
+        $user = $request->user();
+        abort_if(! $user, 401);
+
+        $this->presenceService->touch($user);
+
+        $room = Room::create([
+            'type' => $validated['mode'],
+            'vibe' => $validated['vibe'],
+            'started_at' => now(),
+        ]);
+
+        $room->participants()->syncWithoutDetaching([
+            $user->id => ['joined_at' => now()],
+        ]);
+
+        $code = Str::lower(Str::random(8));
+        Cache::put("room_invite:{$code}", $room->id, 3600);
+        Cache::put("room_invite_code:{$room->id}", $code, 3600);
+
+        return response()->json([
+            'room_id' => $room->id,
+            'invite_code' => $code,
+            'invite_url' => route('room.join', ['code' => $code]),
+            'vibe' => $room->vibe,
+            'mode' => $room->type,
+        ]);
+    }
+
+    /**
+     * Join a private room via its shareable invite code.
+     */
+    public function joinInvite(Request $request, string $code): RedirectResponse
+    {
+        $roomId = Cache::get("room_invite:{$code}");
+        if (! is_string($roomId) || $roomId === '') {
+            return redirect()->route('home')->with('error', 'This invite link has expired or does not exist.');
+        }
+
+        $room = Room::find($roomId);
+        if (! $room || $room->ended_at !== null) {
+            return redirect()->route('home')->with('error', 'This private room has already ended.');
+        }
+
+        $user = $request->user();
+        if (! $user) {
+            return redirect()->route('home');
+        }
+
+        $this->presenceService->touch($user);
+
+        $alreadyInRoom = $room->participants()->where('users.id', $user->id)->exists();
+        if (! $alreadyInRoom && $room->participants()->count() >= 2) {
+            return redirect()->route('home')->with('error', 'This private room is already full.');
+        }
+
+        $room->participants()->syncWithoutDetaching([
+            $user->id => ['joined_at' => now()],
+        ]);
+
+        return redirect()->route('room.show', ['id' => $room->id]);
     }
 
     /**
@@ -158,7 +235,8 @@ class MeetController extends Controller
                 originalVibe: (string) $meta['vibe'],
                 mode: (string) $meta['mode'],
                 lang: (string) ($meta['lang'] ?? 'en'),
-                pool: (string) ($meta['pool'] ?? 'standard')
+                pool: (string) ($meta['pool'] ?? 'standard'),
+                interests: is_array($meta['interests'] ?? null) ? $meta['interests'] : []
             );
 
             if ($room) {
@@ -201,6 +279,9 @@ class MeetController extends Controller
         $initiatorId = Cache::remember($initiatorKey, 600, fn () => $userId);
         $isInitiator = ($initiatorId === $userId);
 
+        $inviteCode = Cache::get("room_invite_code:{$room->id}");
+        $sharedInterests = Cache::get("room_shared_interests:{$room->id}", []);
+
         return Inertia::render('Room/Show', [
             'room' => [
                 'id' => $room->id,
@@ -211,6 +292,8 @@ class MeetController extends Controller
             'currentUserId' => $userId,
             'partnerName' => $partner?->display_name ?? $partner?->name ?? 'Stranger',
             'starterPrompt' => $this->pickStarterPrompt($room->vibe),
+            'sharedInterests' => is_array($sharedInterests) ? $sharedInterests : [],
+            'inviteUrl' => is_string($inviteCode) ? route('room.join', ['code' => $inviteCode]) : null,
             'isInitiator' => $isInitiator,
             'iceServers' => $this->turnService->generateIceServers($userId),
         ]);

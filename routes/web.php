@@ -10,6 +10,8 @@ use Illuminate\Support\Facades\Route;
 Route::get('/', [MeetController::class, 'index'])->name('home');
 Route::post('/match', [MeetController::class, 'match'])->middleware('throttle:matching')->name('match');
 Route::get('/match/status', [MeetController::class, 'matchStatus'])->name('match.status');
+Route::post('/room/invite', [MeetController::class, 'createInvite'])->middleware('throttle:matching')->name('room.invite');
+Route::get('/join/{code}', [MeetController::class, 'joinInvite'])->name('room.join');
 Route::get('/room/{id}', [MeetController::class, 'room'])->name('room.show');
 
 // 2. Realtime Room actions & WebRTC signaling

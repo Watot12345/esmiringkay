@@ -19,6 +19,8 @@ interface Props {
   currentUserId?: string;
   partnerName?: string;
   starterPrompt?: string;
+  sharedInterests?: string[];
+  inviteUrl?: string | null;
   isInitiator?: boolean;
   iceServers?: any[];
 }
@@ -27,9 +29,25 @@ const props = withDefaults(defineProps<Props>(), {
   currentUserId: 'guest_user',
   partnerName: 'Stranger',
   starterPrompt: 'What song instantly puts you in a good mood?',
+  sharedInterests: () => [],
+  inviteUrl: null,
   isInitiator: false,
   iceServers: () => [],
 });
+
+const copiedInvite = ref(false);
+async function copyInviteLink() {
+  if (!props.inviteUrl) return;
+  try {
+    await navigator.clipboard.writeText(props.inviteUrl);
+    copiedInvite.value = true;
+    setTimeout(() => {
+      copiedInvite.value = false;
+    }, 2200);
+  } catch {
+    // Fallback ignored if clipboard blocked
+  }
+}
 
 const myUserId = props.currentUserId;
 const { isMuted, toggleMute, playMatch, playMessage, playReaction, playKeep } = useSoundEffects();
@@ -749,7 +767,7 @@ async function handleNextMatch() {
             </div>
 
             <!-- Fallback Avatar when remote video is not transmitting -->
-            <div v-show="!remoteStream || !hasRemoteVideo" class="flex flex-col items-center gap-2.5">
+            <div v-show="!remoteStream || !hasRemoteVideo" class="flex flex-col items-center gap-2.5 px-4 text-center">
               <div class="w-20 h-20 rounded-full bg-gradient-to-tr from-primary to-coral flex items-center justify-center text-white shadow-glow">
                 <AppIcon :name="isMaskMode ? 'mask' : 'sparkles'" class="w-9 h-9" />
               </div>
@@ -758,7 +776,31 @@ async function handleNextMatch() {
                 <span class="w-1.5 h-1.5 rounded-full bg-mint"></span>
                 <span>Peer Connected</span>
               </span>
-              <span v-else-if="isConnecting" class="text-[11px] text-gold font-semibold animate-pulse">Connecting...</span>
+              <span v-else-if="isConnecting" class="text-[11px] text-gold font-semibold animate-pulse">
+                {{ inviteUrl ? 'Waiting for your friend to join...' : 'Connecting...' }}
+              </span>
+
+              <!-- Shareable Private Room Invite Card -->
+              <div
+                v-if="inviteUrl && !isConnected"
+                class="mt-3 w-full max-w-sm rounded-2xl bg-[#1A1B33]/90 border border-[#8B7CFF]/40 p-3.5 shadow-xl"
+              >
+                <div class="text-[11px] font-semibold text-white flex items-center justify-center gap-1.5 mb-2">
+                  <AppIcon name="link" class="w-3.5 h-3.5 text-[#5EEAD4]" />
+                  <span>Share this private room link</span>
+                </div>
+                <div class="flex items-center gap-2 bg-[#0F1020] border border-[#34376A] rounded-xl px-2.5 py-1.5">
+                  <span class="text-[11px] text-[#A9A6CC] truncate flex-1 text-left font-mono">{{ inviteUrl }}</span>
+                  <button
+                    type="button"
+                    @click="copyInviteLink"
+                    class="px-2.5 py-1 rounded-lg bg-[#8B7CFF] hover:opacity-90 text-white text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 transition"
+                  >
+                    <AppIcon :name="copiedInvite ? 'check' : 'copy'" class="w-3 h-3" />
+                    <span>{{ copiedInvite ? 'Copied' : 'Copy' }}</span>
+                  </button>
+                </div>
+              </div>
             </div>
 
             <!-- Mutual Consent Blur Overlay per 08-workflow.md Section 2 -->
@@ -912,6 +954,24 @@ async function handleNextMatch() {
 
       <!-- Chat & Interactive Drawer Section -->
       <section class="w-full md:w-80 lg:w-96 border-t md:border-t-0 md:border-l border-border bg-surface flex flex-col justify-between shrink-0 h-72 md:h-full">
+        <!-- Shared Interests Match Banner -->
+        <div
+          v-if="sharedInterests && sharedInterests.length > 0"
+          class="px-4 py-2 border-b border-primary/30 bg-primary/10 flex items-center flex-wrap gap-1.5"
+        >
+          <span class="text-[10px] uppercase tracking-wider font-bold text-[#D6D2FF] inline-flex items-center gap-1 mr-1">
+            <AppIcon name="tag" class="w-3 h-3 text-[#8B7CFF]" />
+            <span>You both like</span>
+          </span>
+          <span
+            v-for="tag in sharedInterests"
+            :key="tag"
+            class="px-2 py-0.5 rounded-full bg-primary/20 border border-primary/40 text-[10px] font-semibold text-white"
+          >
+            #{{ tag }}
+          </span>
+        </div>
+
         <!-- Auto-Icebreaker Card (breaks awkward silence immediately) -->
         <div class="px-4 py-2.5 border-b border-border/60 bg-surface-2/60 flex items-start justify-between gap-2">
           <div class="min-w-0">

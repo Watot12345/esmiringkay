@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { ref } from 'vue';
+import { Link } from '@inertiajs/vue3';
 import BrandLogo from './BrandLogo.vue';
 import AppIcon from './AppIcon.vue';
 
@@ -6,18 +8,44 @@ interface Props {
   statusText?: string;
   secondsWaiting?: number;
   showCompanionOption?: boolean;
+  showInviteOption?: boolean;
 }
 
 withDefaults(defineProps<Props>(), {
   statusText: 'Connecting to the Plaza...',
   secondsWaiting: 0,
   showCompanionOption: false,
+  showInviteOption: true,
 });
 
-defineEmits<{
+const emit = defineEmits<{
   (e: 'cancel'): void;
   (e: 'matchCompanion'): void;
+  (e: 'createInvite'): void;
+  (e: 'notifyEnabled'): void;
 }>();
+
+const notificationsSupported = typeof window !== 'undefined' && 'Notification' in window;
+const notifyState = ref<'idle' | 'granted' | 'denied'>(
+  notificationsSupported && Notification.permission === 'granted'
+    ? 'granted'
+    : notificationsSupported && Notification.permission === 'denied'
+      ? 'denied'
+      : 'idle'
+);
+
+async function enableMatchNotification() {
+  if (!notificationsSupported) return;
+  try {
+    const result = await Notification.requestPermission();
+    notifyState.value = result === 'granted' ? 'granted' : 'denied';
+    if (result === 'granted') {
+      emit('notifyEnabled');
+    }
+  } catch {
+    notifyState.value = 'denied';
+  }
+}
 </script>
 
 <template>
@@ -47,6 +75,41 @@ defineEmits<{
 
       <!-- Action buttons -->
       <div class="mt-6 flex flex-col items-center gap-2.5 w-full">
+        <button
+          v-if="notificationsSupported && notifyState !== 'denied'"
+          type="button"
+          @click="enableMatchNotification"
+          :disabled="notifyState === 'granted'"
+          :class="[
+            'w-full max-w-xs py-2 px-4 rounded-full border text-xs font-semibold transition flex items-center justify-center gap-1.5',
+            notifyState === 'granted'
+              ? 'bg-[#5EEAD4]/15 border-[#5EEAD4]/40 text-[#5EEAD4] cursor-default'
+              : 'bg-[#1A1B33] hover:bg-[#24264A] border-[#34376A] hover:border-[#5EEAD4] text-[#D6D2FF] hover:text-white active:scale-95'
+          ]"
+        >
+          <AppIcon :name="notifyState === 'granted' ? 'check' : 'bell'" class="w-3.5 h-3.5" />
+          <span>{{ notifyState === 'granted' ? 'Alert Armed — Feel Free to Switch Tabs' : 'Notify Me When Matched' }}</span>
+        </button>
+
+        <div v-if="showInviteOption && secondsWaiting >= 3" class="flex items-center gap-2 w-full max-w-xs">
+          <button
+            type="button"
+            @click="$emit('createInvite')"
+            class="flex-1 py-2 px-3 rounded-full bg-[#1A1B33] hover:bg-[#24264A] border border-[#8B7CFF]/40 text-white text-xs font-semibold transition active:scale-95 flex items-center justify-center gap-1.5"
+          >
+            <AppIcon name="link" class="w-3.5 h-3.5 text-[#8B7CFF]" />
+            <span>Invite a Friend</span>
+          </button>
+
+          <Link
+            href="/plaza"
+            class="flex-1 py-2 px-3 rounded-full bg-[#1A1B33] hover:bg-[#24264A] border border-[#5EEAD4]/40 text-white text-xs font-semibold transition active:scale-95 flex items-center justify-center gap-1.5"
+          >
+            <AppIcon name="compass" class="w-3.5 h-3.5 text-[#5EEAD4]" />
+            <span>Join Plaza</span>
+          </Link>
+        </div>
+
         <button
           v-if="showCompanionOption"
           @click="$emit('matchCompanion')"

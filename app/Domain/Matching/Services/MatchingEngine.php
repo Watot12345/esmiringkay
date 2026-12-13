@@ -16,7 +16,33 @@ class MatchingEngine
     public const VIBES = ['Chill', 'Vent', 'Play', 'Spark', 'Debate'];
 
     /**
-     * Join the matching queue with vibe, mode, language, and trust pool.
+     * Normalize interest tags to lowercase unique tokens (max 5).
+     *
+     * @param  array<int, string>  $interests
+     * @return list<string>
+     */
+    public function normalizeInterests(array $interests): array
+    {
+        $normalized = [];
+
+        foreach ($interests as $tag) {
+            $clean = mb_strtolower(trim($tag));
+            if ($clean === '' || mb_strlen($clean) > 24) {
+                continue;
+            }
+            $normalized[$clean] = $clean;
+            if (count($normalized) >= 5) {
+                break;
+            }
+        }
+
+        return array_values($normalized);
+    }
+
+    /**
+     * Join the matching queue with vibe, mode, language, trust pool, and optional interests.
+     *
+     * @param  array<int, string>  $interests
      */
     public function enqueue(
         string $ticketId,
@@ -24,8 +50,11 @@ class MatchingEngine
         string $vibe = 'Chill',
         string $mode = 'text',
         string $lang = 'en',
-        string $pool = 'standard'
+        string $pool = 'standard',
+        array $interests = []
     ): void {
+        $normalizedInterests = $this->normalizeInterests($interests);
+
         $this->heartbeat($ticketId);
         $joinedAt = microtime(true);
         Cache::put("ticket_meta:{$ticketId}", [
@@ -35,6 +64,7 @@ class MatchingEngine
             'mode' => $mode,
             'lang' => $lang,
             'pool' => $pool,
+            'interests' => $normalizedInterests,
             'joined_at' => $joinedAt,
         ], 300);
 
@@ -45,6 +75,7 @@ class MatchingEngine
             'vibe' => $vibe,
             'mode' => $mode,
             'lang' => $lang,
+            'interests' => $normalizedInterests,
             'joined_at' => $joinedAt,
         ]);
 
@@ -60,6 +91,7 @@ class MatchingEngine
                 'vibe' => $vibe,
                 'mode' => $mode,
                 'lang' => $lang,
+                'interests' => $normalizedInterests,
                 'joined_at' => $joinedAt,
             ];
             Cache::put($key, $existing, 300);
@@ -69,6 +101,8 @@ class MatchingEngine
     /**
      * Atomically try to pair, otherwise join the queue. Running both steps under one lock
      * prevents two simultaneous users from each missing the other and waiting forever.
+     *
+     * @param  array<int, string>  $interests
      */
     public function matchOrEnqueue(
         string $ticketId,
@@ -76,22 +110,24 @@ class MatchingEngine
         string $vibe = 'Chill',
         string $mode = 'text',
         string $lang = 'en',
-        string $pool = 'standard'
+        string $pool = 'standard',
+        array $interests = []
     ): ?Room {
+        $normalizedInterests = $this->normalizeInterests($interests);
         $lockKey = "match_lock:{$pool}:{$mode}";
 
         try {
-            return Cache::lock($lockKey, 5)->block(5, function () use ($ticketId, $userId, $vibe, $mode, $lang, $pool) {
-                $room = $this->findAndPair($ticketId, $userId, $vibe, $mode, $lang, $pool);
+            return Cache::lock($lockKey, 5)->block(5, function () use ($ticketId, $userId, $vibe, $mode, $lang, $pool, $normalizedInterests) {
+                $room = $this->findAndPair($ticketId, $userId, $vibe, $mode, $lang, $pool, null, $normalizedInterests);
 
                 if (! $room) {
-                    $this->enqueue($ticketId, $userId, $vibe, $mode, $lang, $pool);
+                    $this->enqueue($ticketId, $userId, $vibe, $mode, $lang, $pool, $normalizedInterests);
                 }
 
                 return $room;
             });
         } catch (LockTimeoutException $e) {
-            $this->enqueue($ticketId, $userId, $vibe, $mode, $lang, $pool);
+            $this->enqueue($ticketId, $userId, $vibe, $mode, $lang, $pool, $normalizedInterests);
 
             return null;
         }
@@ -108,6 +144,8 @@ class MatchingEngine
     /**
      * Attempt to pair the given ticket with a compatible waiting ticket.
      * Uses atomic locking and checks 7-day skip/block exclusions (FR-12).
+     *
+     * @param  array<int, string>  $interests
      */
     public function attemptMatch(
         string $ticketId,
@@ -115,12 +153,14 @@ class MatchingEngine
         string $vibe = 'Chill',
         string $mode = 'text',
         string $lang = 'en',
-        string $pool = 'standard'
+        string $pool = 'standard',
+        array $interests = []
     ): ?Room {
+        $normalizedInterests = $this->normalizeInterests($interests);
         $lockKey = "match_lock:{$pool}:{$mode}";
 
         try {
-            return Cache::lock($lockKey, 5)->block(5, fn () => $this->findAndPair($ticketId, $userId, $vibe, $mode, $lang, $pool));
+            return Cache::lock($lockKey, 5)->block(5, fn () => $this->findAndPair($ticketId, $userId, $vibe, $mode, $lang, $pool, null, $normalizedInterests));
         } catch (LockTimeoutException $e) {
             return null;
         }
@@ -128,6 +168,8 @@ class MatchingEngine
 
     /**
      * Relaxed low-traffic matchmaking: after waiting on exact vibe, scan other vibes in the same mode.
+     *
+     * @param  array<int, string>  $interests
      */
     public function attemptRelaxedMatch(
         string $ticketId,
@@ -135,12 +177,14 @@ class MatchingEngine
         string $originalVibe = 'Chill',
         string $mode = 'text',
         string $lang = 'en',
-        string $pool = 'standard'
+        string $pool = 'standard',
+        array $interests = []
     ): ?Room {
+        $normalizedInterests = $this->normalizeInterests($interests);
         $lockKey = "match_lock:{$pool}:{$mode}";
 
         try {
-            return Cache::lock($lockKey, 5)->block(5, function () use ($ticketId, $userId, $originalVibe, $mode, $lang, $pool) {
+            return Cache::lock($lockKey, 5)->block(5, function () use ($ticketId, $userId, $originalVibe, $mode, $lang, $pool, $normalizedInterests) {
                 $existingMatch = $this->getTicketMatch($ticketId);
                 if ($existingMatch && isset($existingMatch['room_id'])) {
                     return Room::find($existingMatch['room_id']);
@@ -157,7 +201,8 @@ class MatchingEngine
                         mode: $mode,
                         lang: $lang,
                         pool: $pool,
-                        originQueueKey: $originalKey
+                        originQueueKey: $originalKey,
+                        interests: $normalizedInterests
                     );
 
                     if ($room) {
@@ -235,6 +280,9 @@ class MatchingEngine
         return $counts;
     }
 
+    /**
+     * @param  list<string>  $interests
+     */
     protected function findAndPair(
         string $ticketId,
         string $userId,
@@ -242,20 +290,28 @@ class MatchingEngine
         string $mode,
         string $lang,
         string $pool,
-        ?string $originQueueKey = null
+        ?string $originQueueKey = null,
+        array $interests = []
     ): ?Room {
         $key = $this->getQueueKey($pool, $vibe, $mode, $lang);
         $candidates = [];
 
         try {
-            // Fetch up to 10 waiting candidates from sorted set
-            $rawCandidates = Redis::zrange($key, 0, 9);
+            // Fetch up to 20 waiting candidates from sorted set
+            $rawCandidates = Redis::zrange($key, 0, 19);
             foreach ($rawCandidates as $raw) {
-                $candidates[] = json_decode($raw, true);
+                $decoded = json_decode($raw, true);
+                if (is_array($decoded)) {
+                    $candidates[] = $decoded;
+                }
             }
         } catch (\Throwable $e) {
             $candidates = array_values(Cache::get($key, []));
         }
+
+        $bestCandidate = null;
+        $bestSharedInterests = [];
+        $bestScore = -1;
 
         foreach ($candidates as $candidate) {
             // Cannot pair with self
@@ -275,33 +331,56 @@ class MatchingEngine
                 continue;
             }
 
-            // Compatible pair found! Remove both from queue(s)
-            $this->removeCandidate($key, $candidate);
-            $this->removeTicket($key, $ticketId);
-            if ($originQueueKey && $originQueueKey !== $key) {
-                $this->removeTicket($originQueueKey, $ticketId);
+            $candidateInterests = is_array($candidate['interests'] ?? null) ? $candidate['interests'] : [];
+            $shared = ($interests !== [] && $candidateInterests !== [])
+                ? array_values(array_intersect($interests, $candidateInterests))
+                : [];
+            $score = count($shared);
+
+            if ($score > $bestScore) {
+                $bestScore = $score;
+                $bestCandidate = $candidate;
+                $bestSharedInterests = $shared;
+
+                // Fast-path: if caller has no interests, first valid FIFO candidate wins immediately
+                if ($interests === []) {
+                    break;
+                }
             }
-
-            // Create live Room for both peers
-            $room = Room::create([
-                'type' => $mode,
-                'vibe' => $vibe,
-                'started_at' => now(),
-            ]);
-
-            $this->attachParticipants($room, [(string) $candidate['user_id'], $userId]);
-
-            // Save match for the waiting user's ticket
-            Cache::put("ticket_match:{$candidate['ticket_id']}", [
-                'room_id' => $room->id,
-                'vibe' => $vibe,
-                'mode' => $mode,
-            ], 120);
-
-            return $room;
         }
 
-        return null;
+        if ($bestCandidate === null) {
+            return null;
+        }
+
+        // Compatible pair found! Remove both from queue(s)
+        $this->removeCandidate($key, $bestCandidate);
+        $this->removeTicket($key, $ticketId);
+        if ($originQueueKey && $originQueueKey !== $key) {
+            $this->removeTicket($originQueueKey, $ticketId);
+        }
+
+        // Create live Room for both peers
+        $room = Room::create([
+            'type' => $mode,
+            'vibe' => $vibe,
+            'started_at' => now(),
+        ]);
+
+        $this->attachParticipants($room, [(string) $bestCandidate['user_id'], $userId]);
+
+        if ($bestSharedInterests !== []) {
+            Cache::put("room_shared_interests:{$room->id}", $bestSharedInterests, 3600);
+        }
+
+        // Save match for the waiting user's ticket
+        Cache::put("ticket_match:{$bestCandidate['ticket_id']}", [
+            'room_id' => $room->id,
+            'vibe' => $vibe,
+            'mode' => $mode,
+        ], 120);
+
+        return $room;
     }
 
     /**
