@@ -327,6 +327,42 @@ class MeetController extends Controller
     }
 
     /**
+     * Gracefully leave the current room (e.g. tab close via sendBeacon) without a 7-day skip ban.
+     */
+    public function leave(Request $request, string $id): JsonResponse
+    {
+        $room = Room::findOrFail($id);
+        $user = $request->user();
+
+        if ($user) {
+            $this->authorizeRoomParticipant($room, $user);
+
+            $room->participants()->updateExistingPivot($user->id, [
+                'left_at' => now(),
+            ]);
+        }
+
+        if ($room->ended_at !== null) {
+            return response()->json([
+                'success' => true,
+                'already_ended' => true,
+            ]);
+        }
+
+        $room->update([
+            'ended_at' => now(),
+            'end_reason' => 'leave',
+        ]);
+
+        broadcast(new RoomEnded($room->id, 'leave'))->toOthers();
+
+        return response()->json([
+            'success' => true,
+            'already_ended' => false,
+        ]);
+    }
+
+    /**
      * Submit Report (1-tap abuse report)
      */
     public function report(Request $request, string $id): JsonResponse
