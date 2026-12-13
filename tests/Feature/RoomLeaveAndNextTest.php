@@ -78,3 +78,74 @@ test('non-participant receives 403 when calling room leave', function () {
         ->postJson("/room/{$room->id}/leave")
         ->assertForbidden();
 });
+
+test('1-tap next ends current room, excludes old partner, and immediately pairs with waiting peer', function () {
+    Event::fake([RoomEnded::class]);
+
+    $userA = User::factory()->create();
+    $userB = User::factory()->create();
+    $userC = User::factory()->create();
+
+    $room = Room::create(['type' => 'video', 'vibe' => 'Chill', 'started_at' => now()]);
+    $room->participants()->attach([$userA->id, $userB->id]);
+
+    // User C is waiting in the same Vibe + Mode
+    app(MatchingEngine::class)->matchOrEnqueue('ticket-c', (string) $userC->id, 'Chill', 'video');
+
+    $response = $this->actingAs($userA)
+        ->postJson("/room/{$room->id}/next")
+        ->assertOk()
+        ->assertJson([
+            'status' => 'matched',
+            'vibe' => 'Chill',
+            'mode' => 'video',
+        ]);
+
+    $newRoomId = $response->json('room_id');
+    expect($newRoomId)->not->toBeNull();
+    expect($newRoomId)->not->toBe($room->id);
+
+    $room->refresh();
+    expect($room->ended_at)->not->toBeNull();
+    expect($room->end_reason)->toBe('skip');
+    Event::assertDispatched(RoomEnded::class, fn ($e) => $e->roomId === $room->id && $e->reason === 'skip');
+
+    expect(app(MatchingEngine::class)->isExcluded((string) $userA->id, (string) $userB->id))->toBeTrue();
+
+    $newRoom = Room::findOrFail($newRoomId);
+    expect($newRoom->participants()->pluck('users.id')->sort()->values()->all())
+        ->toBe([$userA->id, $userC->id]);
+});
+
+test('1-tap next enqueues user into waiting state when no other peer is waiting', function () {
+    Event::fake([RoomEnded::class]);
+
+    $userA = User::factory()->create();
+    $userB = User::factory()->create();
+
+    $room = Room::create(['type' => 'text', 'vibe' => 'Play', 'started_at' => now()]);
+    $room->participants()->attach([$userA->id, $userB->id]);
+
+    $this->actingAs($userA)
+        ->postJson("/room/{$room->id}/next")
+        ->assertOk()
+        ->assertJson([
+            'status' => 'waiting',
+            'vibe' => 'Play',
+            'mode' => 'text',
+        ])
+        ->assertJsonStructure(['ticket_id']);
+});
+
+test('non-participant receives 403 when calling room next', function () {
+    $userA = User::factory()->create();
+    $userB = User::factory()->create();
+    $intruder = User::factory()->create();
+
+    $room = Room::create(['type' => 'text', 'vibe' => 'Chill', 'started_at' => now()]);
+    $room->participants()->attach([$userA->id, $userB->id]);
+
+    $this->actingAs($intruder)
+        ->postJson("/room/{$room->id}/next")
+        ->assertForbidden();
+});

@@ -16,6 +16,7 @@ Route::post('/room/{id}/message', [MeetController::class, 'sendMessage'])->name(
 Route::post('/room/{id}/signal', [MeetController::class, 'signal'])->name('room.signal');
 Route::post('/room/{id}/skip', [MeetController::class, 'skip'])->name('room.skip');
 Route::post('/room/{id}/leave', [MeetController::class, 'leave'])->name('room.leave');
+Route::post('/room/{id}/next', [MeetController::class, 'next'])->middleware('throttle:matching')->name('room.next');
 Route::post('/room/{id}/report', [MeetController::class, 'report'])->middleware('throttle:reports')->name('room.report');
 Route::post('/room/{id}/keep', [MeetController::class, 'keep'])->name('room.keep');
 

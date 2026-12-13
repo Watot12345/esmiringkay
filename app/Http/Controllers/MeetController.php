@@ -363,6 +363,62 @@ class MeetController extends Controller
     }
 
     /**
+     * 1-tap "Next Stranger": end current room, exclude current partner, and immediately re-enter matchmaking.
+     */
+    public function next(Request $request, string $id): JsonResponse
+    {
+        $room = Room::findOrFail($id);
+        $user = $request->user();
+        abort_if(! $user, 401, 'Authentication required.');
+
+        $this->authorizeRoomParticipant($room, $user);
+        $this->presenceService->touch($user);
+
+        $room->participants()->updateExistingPivot($user->id, [
+            'skipped' => true,
+            'left_at' => now(),
+        ]);
+
+        $partner = $this->resolveRoomPartner($room, $user);
+        if ($partner) {
+            $this->matchingEngine->recordSkip((string) $user->id, (string) $partner->id);
+        }
+
+        if ($room->ended_at === null) {
+            $room->update([
+                'ended_at' => now(),
+                'end_reason' => 'skip',
+            ]);
+
+            broadcast(new RoomEnded($room->id, 'skip'))->toOthers();
+        }
+
+        $ticketId = (string) Str::uuid();
+        $nextRoom = $this->matchingEngine->matchOrEnqueue(
+            ticketId: $ticketId,
+            userId: (string) $user->id,
+            vibe: $room->vibe,
+            mode: $room->type
+        );
+
+        if ($nextRoom) {
+            return response()->json([
+                'status' => 'matched',
+                'room_id' => $nextRoom->id,
+                'vibe' => $nextRoom->vibe,
+                'mode' => $nextRoom->type,
+            ]);
+        }
+
+        return response()->json([
+            'status' => 'waiting',
+            'ticket_id' => $ticketId,
+            'vibe' => $room->vibe,
+            'mode' => $room->type,
+        ]);
+    }
+
+    /**
      * Submit Report (1-tap abuse report)
      */
     public function report(Request $request, string $id): JsonResponse
