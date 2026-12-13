@@ -12,6 +12,8 @@ use App\Domain\Moderation\Services\SentinelService;
 use App\Domain\Rooms\Events\KeepRequested;
 use App\Domain\Rooms\Events\MessageSent;
 use App\Domain\Rooms\Events\RoomEnded;
+use App\Domain\Rooms\Events\RoomReactionSent;
+use App\Domain\Rooms\Events\UserTyping;
 use App\Domain\Rooms\Events\WebRtcSignal;
 use App\Domain\Rooms\Models\Room;
 use App\Domain\Rooms\Services\ActivityService;
@@ -208,13 +210,14 @@ class MeetController extends Controller
             ],
             'currentUserId' => $userId,
             'partnerName' => $partner?->display_name ?? $partner?->name ?? 'Stranger',
+            'starterPrompt' => $this->pickStarterPrompt($room->vibe),
             'isInitiator' => $isInitiator,
             'iceServers' => $this->turnService->generateIceServers($userId),
         ]);
     }
 
     /**
-     * WebRTC signaling relay (Offer, Answer, ICE candidates)
+     * WebRTC signaling relay (Offer, Answer, ICE candidates, ready, unmask)
      */
     public function signal(Request $request, string $id): JsonResponse
     {
@@ -241,6 +244,90 @@ class MeetController extends Controller
         ));
 
         return response()->json(['success' => true]);
+    }
+
+    /**
+     * Broadcast a live floating emoji reaction to both room participants.
+     */
+    public function react(Request $request, string $id): JsonResponse
+    {
+        $validated = $request->validate([
+            'emoji' => 'required|string|in:🔥,😂,💜,✨,😮,👏',
+        ]);
+
+        $room = Room::findOrFail($id);
+        $user = $request->user();
+        abort_if(! $user, 401);
+
+        $this->authorizeRoomParticipant($room, $user);
+
+        broadcast(new RoomReactionSent(
+            roomId: $room->id,
+            senderId: (string) $user->id,
+            emoji: $validated['emoji']
+        ));
+
+        return response()->json([
+            'success' => true,
+            'emoji' => $validated['emoji'],
+        ]);
+    }
+
+    /**
+     * Broadcast live typing status to the room partner.
+     */
+    public function typing(Request $request, string $id): JsonResponse
+    {
+        $validated = $request->validate([
+            'typing' => 'required|boolean',
+        ]);
+
+        $room = Room::findOrFail($id);
+        $user = $request->user();
+        abort_if(! $user, 401);
+
+        $this->authorizeRoomParticipant($room, $user);
+
+        broadcast(new UserTyping(
+            roomId: $room->id,
+            senderId: (string) $user->id,
+            typing: (bool) $validated['typing']
+        ))->toOthers();
+
+        return response()->json(['success' => true]);
+    }
+
+    protected function pickStarterPrompt(string $vibe): string
+    {
+        $prompts = [
+            'Chill' => [
+                'What song instantly puts you in a calm mood?',
+                'What is your favorite late-night comfort snack?',
+                'If you could teleport anywhere peaceful right now, where would you go?',
+            ],
+            'Vent' => [
+                'What is one thing on your mind today that you just want to get off your chest?',
+                'Scale of 1 to 10, how heavy was your week?',
+            ],
+            'Play' => [
+                'Quick: would you rather fight 1 horse-sized duck or 100 duck-sized horses?',
+                'What is the most useless talent you secretly have?',
+                'Name a movie you could quote from memory.',
+            ],
+            'Spark' => [
+                'What is a tiny green flag in people that you immediately notice?',
+                'What is something you are genuinely excited about lately?',
+            ],
+            'Debate' => [
+                'Hot take: pineapple on pizza — genius or culinary crime?',
+                'Is a hotdog a sandwich? Defend your answer.',
+                'Cats vs dogs: which one actually runs the household?',
+            ],
+        ];
+
+        $pool = $prompts[$vibe] ?? $prompts['Chill'];
+
+        return $pool[array_rand($pool)];
     }
 
     /**

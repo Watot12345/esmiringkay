@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Middleware\EnsureGuestUser;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -88,6 +89,24 @@ class AccountController extends Controller
         return response()->json([
             'success' => true,
             'csrf_token' => csrf_token(),
+        ]);
+    }
+
+    public function rerollHandle(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        abort_if(! $user, 401, 'Authentication required.');
+
+        $newHandle = EnsureGuestUser::randomHandle($user->display_name);
+
+        $user->update([
+            'name' => $newHandle,
+            'display_name' => $newHandle,
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'display_name' => $newHandle,
         ]);
     }
 }

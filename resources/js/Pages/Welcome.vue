@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue';
+import { ref, computed, watch, onUnmounted } from 'vue';
 import { Link, router, usePage } from '@inertiajs/vue3';
 import BrandLogo from '../Components/BrandLogo.vue';
 import LoadingScreen from '../Components/LoadingScreen.vue';
@@ -22,8 +22,110 @@ const props = withDefaults(defineProps<Props>(), {
 
 const page = usePage();
 const authUser = computed(() => (page.props.auth as { user?: { id: number; display_name: string; is_guest: boolean } | null })?.user ?? null);
+const currentHandle = ref<string>(authUser.value?.display_name ?? '');
+const isRerolling = ref(false);
 const liveOnlineCount = ref<number>(props.onlineCount);
 const isRelaxedSearch = ref(false);
+
+// Live Camera / Mask Mirror Preview
+const isPreviewOpen = ref(false);
+const previewError = ref<string | null>(null);
+const previewVideoRef = ref<HTMLVideoElement | null>(null);
+const previewCanvasRef = ref<HTMLCanvasElement | null>(null);
+let previewStream: MediaStream | null = null;
+let previewMaskTimer: ReturnType<typeof setInterval> | null = null;
+
+function stopPreview() {
+  if (previewMaskTimer) {
+    clearInterval(previewMaskTimer);
+    previewMaskTimer = null;
+  }
+  if (previewStream) {
+    previewStream.getTracks().forEach((t) => t.stop());
+    previewStream = null;
+  }
+  if (previewVideoRef.value) {
+    previewVideoRef.value.srcObject = null;
+  }
+  isPreviewOpen.value = false;
+}
+
+async function toggleCameraPreview() {
+  previewError.value = null;
+  if (isPreviewOpen.value) {
+    stopPreview();
+    return;
+  }
+  if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+    previewError.value = 'Camera preview is not supported in this browser.';
+    return;
+  }
+  try {
+    previewStream = await navigator.mediaDevices.getUserMedia({
+      video: { width: { ideal: 480 }, height: { ideal: 360 } },
+      audio: false,
+    });
+    isPreviewOpen.value = true;
+    requestAnimationFrame(() => {
+      if (previewVideoRef.value && previewStream) {
+        previewVideoRef.value.srcObject = previewStream;
+        previewVideoRef.value.play().catch(() => {});
+        startPreviewMaskLoop();
+      }
+    });
+  } catch {
+    previewError.value = 'Allow camera permission to preview your mirror.';
+  }
+}
+
+function startPreviewMaskLoop() {
+  if (previewMaskTimer) {
+    clearInterval(previewMaskTimer);
+    previewMaskTimer = null;
+  }
+  const smallCanvas = document.createElement('canvas');
+  smallCanvas.width = 36;
+  smallCanvas.height = 27;
+  const smallCtx = smallCanvas.getContext('2d');
+
+  previewMaskTimer = setInterval(() => {
+    const vid = previewVideoRef.value;
+    const out = previewCanvasRef.value;
+    if (!vid || !out || !smallCtx || vid.readyState < 2 || selectedMode.value !== 'mask') return;
+    const outCtx = out.getContext('2d');
+    if (!outCtx) return;
+    smallCtx.drawImage(vid, 0, 0, smallCanvas.width, smallCanvas.height);
+    outCtx.imageSmoothingEnabled = false;
+    outCtx.drawImage(smallCanvas, 0, 0, out.width, out.height);
+  }, 45);
+}
+
+async function handleRerollName() {
+  if (isRerolling.value) return;
+  isRerolling.value = true;
+  try {
+    const res = await fetch('/account/reroll-handle', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': (document.querySelector('meta[name="csrf-token"]') as HTMLMetaElement)?.content || '',
+      },
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data.display_name) {
+        currentHandle.value = data.display_name;
+      }
+    }
+  } finally {
+    isRerolling.value = false;
+  }
+}
+
+onUnmounted(() => {
+  stopPreview();
+});
 
 type VibeType = 'Chill' | 'Vent' | 'Play' | 'Spark' | 'Debate';
 type ModeType = 'text' | 'video' | 'mask';
@@ -152,6 +254,7 @@ async function handleMatchCompanion() {
 }
 
 async function handleStart() {
+  stopPreview();
   handleCancel();
   isFindingMatch.value = true;
   secondsWaiting.value = 0;
@@ -281,10 +384,19 @@ async function handleStart() {
 
         <div
           v-if="authUser"
-          class="hidden sm:flex items-center gap-1.5 bg-[#1A1B33]/70 px-3 py-1.5 rounded-full border border-[#8B7CFF]/30 text-xs text-[#D6D2FF]"
+          class="flex items-center gap-2 bg-[#1A1B33]/80 px-3 py-1.5 rounded-full border border-[#8B7CFF]/40 text-xs text-[#D6D2FF] shadow-sm"
         >
           <span class="text-[#8B7CFF]">●</span>
-          <span>You are <strong class="text-white">{{ authUser.display_name }}</strong></span>
+          <span>You are <strong class="text-white">{{ currentHandle || authUser.display_name }}</strong></span>
+          <button
+            type="button"
+            @click="handleRerollName"
+            :disabled="isRerolling"
+            title="Reroll random handle"
+            class="ml-0.5 px-1.5 py-0.5 rounded-full bg-white/10 hover:bg-[#8B7CFF]/30 text-[11px] text-white spring-interactive disabled:opacity-50"
+          >
+            🎲
+          </button>
         </div>
       </div>
 
@@ -436,9 +548,48 @@ async function handleStart() {
 
         <p class="text-[11px] text-[#A9A6CC]/70 mt-2 text-center">
           <span v-if="selectedMode === 'text'">Casual anonymous messaging. Quiet & low stress.</span>
-          <span v-else-if="selectedMode === 'video'">Camera starts safely blurred until both sides tap reveal.</span>
-          <span v-else>Face-obscuring avatar mask so you stay completely anonymous.</span>
+          <span v-else-if="selectedMode === 'video'">Omegle-style live dual video with 1-tap Next Stranger.</span>
+          <span v-else>Live pixel-masked video until both sides agree to unmask together.</span>
         </p>
+
+        <!-- Interactive Live Camera / Pixel Mask Mirror Preview -->
+        <div v-if="selectedMode !== 'text'" class="mt-3 w-full flex flex-col items-center">
+          <button
+            type="button"
+            @click="toggleCameraPreview"
+            class="px-3.5 py-1.5 rounded-full text-[11px] font-semibold bg-[#1A1B33]/90 border border-[#34376A] hover:border-[#5EEAD4] text-[#D6D2FF] hover:text-white spring-interactive flex items-center gap-1.5"
+          >
+            <span>{{ isPreviewOpen ? '✕ Hide Mirror' : (selectedMode === 'mask' ? '🎭 Preview Live Pixel Mask' : '📷 Test Your Camera') }}</span>
+          </button>
+
+          <p v-if="previewError" class="text-[11px] text-[#FF8A7A] mt-1.5">{{ previewError }}</p>
+
+          <div
+            v-if="isPreviewOpen"
+            class="mt-3 w-56 h-36 rounded-2xl overflow-hidden border border-[#8B7CFF]/40 bg-[#0F1020] shadow-xl relative"
+          >
+            <video
+              ref="previewVideoRef"
+              autoplay
+              playsinline
+              muted
+              :class="[
+                'w-full h-full object-cover -scale-x-100',
+                selectedMode === 'mask' ? 'opacity-0 absolute inset-0 pointer-events-none' : ''
+              ]"
+            ></video>
+            <canvas
+              v-show="selectedMode === 'mask'"
+              ref="previewCanvasRef"
+              width="320"
+              height="240"
+              class="w-full h-full object-cover -scale-x-100"
+            ></canvas>
+            <span class="absolute bottom-2 left-2 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#0F1020]/80 text-[#5EEAD4] border border-white/10">
+              {{ selectedMode === 'mask' ? '🎭 Pixel Mask Live' : '● Camera Ready' }}
+            </span>
+          </div>
+        </div>
       </div>
 
       <!-- Start Button with Glowing Lantern Aura -->

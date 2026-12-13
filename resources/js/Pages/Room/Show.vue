@@ -4,6 +4,7 @@ import { router } from '@inertiajs/vue3';
 import BrandLogo from '../../Components/BrandLogo.vue';
 import LoadingScreen from '../../Components/LoadingScreen.vue';
 import { useWebRTC } from '../../Composables/useWebRTC';
+import { useSoundEffects } from '../../Composables/useSoundEffects';
 import DoodleBoard from '../../Components/Activities/DoodleBoard.vue';
 import TriviaDuel from '../../Components/Activities/TriviaDuel.vue';
 
@@ -16,6 +17,7 @@ interface Props {
   };
   currentUserId?: string;
   partnerName?: string;
+  starterPrompt?: string;
   isInitiator?: boolean;
   iceServers?: any[];
 }
@@ -23,11 +25,38 @@ interface Props {
 const props = withDefaults(defineProps<Props>(), {
   currentUserId: 'guest_user',
   partnerName: 'Stranger',
+  starterPrompt: 'What song instantly puts you in a good mood?',
   isInitiator: false,
   iceServers: () => [],
 });
 
 const myUserId = props.currentUserId;
+const { isMuted, toggleMute, playMatch, playMessage, playReaction, playKeep } = useSoundEffects();
+
+// Floating live reactions, typing indicator, and Omegle Esc-Esc state
+interface FloatingReaction {
+  id: number;
+  emoji: string;
+  left: number;
+}
+const floatingReactions = ref<FloatingReaction[]>([]);
+const partnerIsTyping = ref(false);
+const currentStarterPrompt = ref(props.starterPrompt);
+const escArmed = ref(false);
+let escArmTimer: ReturnType<typeof setTimeout> | null = null;
+let typingStopTimer: ReturnType<typeof setTimeout> | null = null;
+let partnerTypingTimeout: ReturnType<typeof setTimeout> | null = null;
+let lastTypingSentAt = 0;
+
+function spawnFloatingReaction(emoji: string) {
+  const id = Date.now() + Math.random();
+  const left = 15 + Math.floor(Math.random() * 70);
+  floatingReactions.value.push({ id, emoji, left });
+  playReaction();
+  setTimeout(() => {
+    floatingReactions.value = floatingReactions.value.filter((r) => r.id !== id);
+  }, 1900);
+}
 
 // Timer
 const seconds = ref(0);
@@ -108,6 +137,8 @@ function setupEcho() {
 
   const handleIncomingMessage = (data: any) => {
     if (data.senderId !== myUserId && data.senderId !== props.currentUserId) {
+      partnerIsTyping.value = false;
+      playMessage();
       messages.value.push({
         sender: 'stranger',
         text: data.body,
@@ -145,8 +176,46 @@ function setupEcho() {
   roomChannel.listen('.keep.requested', (data: any) => {
     if (data.senderId !== myUserId && data.senderId !== props.currentUserId) {
       strangerKeepType.value = data.keepType;
+      playKeep();
     }
   });
+
+  roomChannel.listen('.room.reaction', (data: { senderId: string; emoji: string }) => {
+    if (data.senderId !== myUserId && data.senderId !== props.currentUserId) {
+      spawnFloatingReaction(data.emoji);
+    }
+  });
+
+  roomChannel.listen('.user.typing', (data: { senderId: string; typing: boolean }) => {
+    if (data.senderId !== myUserId && data.senderId !== props.currentUserId) {
+      partnerIsTyping.value = !!data.typing;
+      if (partnerTypingTimeout) clearTimeout(partnerTypingTimeout);
+      if (data.typing) {
+        partnerTypingTimeout = setTimeout(() => {
+          partnerIsTyping.value = false;
+        }, 4000);
+      }
+    }
+  });
+}
+
+function handleKeyDown(e: KeyboardEvent) {
+  if (e.key !== 'Escape' || showPostCall.value || isFindingNext.value) return;
+  if (activeActivity.value !== 'none') {
+    activeActivity.value = 'none';
+    return;
+  }
+  if (escArmed.value) {
+    escArmed.value = false;
+    if (escArmTimer) clearTimeout(escArmTimer);
+    handleNextMatch();
+  } else {
+    escArmed.value = true;
+    if (escArmTimer) clearTimeout(escArmTimer);
+    escArmTimer = setTimeout(() => {
+      escArmed.value = false;
+    }, 2200);
+  }
 }
 
 function handlePageHide() {
@@ -158,12 +227,14 @@ function handlePageHide() {
 }
 
 onMounted(async () => {
+  playMatch();
   timerInterval = setInterval(() => {
     seconds.value++;
   }, 1000);
 
   if (typeof window !== 'undefined') {
     window.addEventListener('pagehide', handlePageHide);
+    window.addEventListener('keydown', handleKeyDown);
   }
 
   // Connect to Reverb Echo channel
@@ -214,9 +285,13 @@ function cancelNextSearch() {
 onUnmounted(() => {
   handlePageHide();
   if (timerInterval) clearInterval(timerInterval);
+  if (escArmTimer) clearTimeout(escArmTimer);
+  if (typingStopTimer) clearTimeout(typingStopTimer);
+  if (partnerTypingTimeout) clearTimeout(partnerTypingTimeout);
   cancelNextSearch();
   if (typeof window !== 'undefined') {
     window.removeEventListener('pagehide', handlePageHide);
+    window.removeEventListener('keydown', handleKeyDown);
   }
   if (roomChannel && typeof window !== 'undefined' && (window as any).Echo) {
     (window as any).Echo.leave(`room.${props.room.id}`);
@@ -305,14 +380,47 @@ function nextIcebreaker() {
   icebreakerQuestion.value = next;
 }
 
-// Floating reactions
+// Floating reactions (live broadcast to both peers)
 const reactions = ref<{ id: number; emoji: string; x: number }[]>([]);
-let reactionId = 0;
 function sendReaction(emoji: string) {
-  const id = ++reactionId;
-  reactions.value.push({ id, emoji, x: 20 + Math.random() * 60 });
-  setTimeout(() => {
-    reactions.value = reactions.value.filter((r) => r.id !== id);
+  spawnFloatingReaction(emoji);
+  fetch(`/room/${props.room.id}/react`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Accept': 'application/json',
+      'X-CSRF-TOKEN': (document.querySelector('meta[name="csrf-token"]') as HTMLMetaElement)?.content || '',
+    },
+    body: JSON.stringify({ emoji }),
+  }).catch(() => {});
+}
+
+function rerollStarterPrompt() {
+  const candidates = icebreakers.filter((p) => p !== currentStarterPrompt.value);
+  currentStarterPrompt.value = candidates[Math.floor(Math.random() * candidates.length)] || icebreakers[0];
+}
+
+function sendTypingState(typing: boolean) {
+  fetch(`/room/${props.room.id}/typing`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Accept': 'application/json',
+      'X-CSRF-TOKEN': (document.querySelector('meta[name="csrf-token"]') as HTMLMetaElement)?.content || '',
+    },
+    body: JSON.stringify({ typing }),
+  }).catch(() => {});
+}
+
+function handleTypingInput() {
+  const now = Date.now();
+  if (now - lastTypingSentAt > 1500) {
+    lastTypingSentAt = now;
+    sendTypingState(true);
+  }
+  if (typingStopTimer) clearTimeout(typingStopTimer);
+  typingStopTimer = setTimeout(() => {
+    sendTypingState(false);
   }, 2200);
 }
 
@@ -486,6 +594,14 @@ async function handleNextMatch() {
 
       <div class="flex items-center gap-2">
         <button
+          type="button"
+          @click="toggleMute"
+          :title="isMuted ? 'Unmute chimes' : 'Mute chimes'"
+          class="px-2.5 py-1 text-xs rounded-pill bg-surface-2 border border-border text-text-muted hover:text-white transition"
+        >
+          {{ isMuted ? '🔇' : '🔊' }}
+        </button>
+        <button
           @click="handlePanicSkip"
           title="Panic Skip (Immediate Exit)"
           class="px-2.5 py-1 text-xs font-medium rounded-pill text-danger bg-danger/10 hover:bg-danger/20 transition"
@@ -494,9 +610,13 @@ async function handleNextMatch() {
         </button>
         <button
           @click="handleNextMatch"
-          class="px-4 py-1.5 text-xs font-semibold rounded-pill bg-primary hover:opacity-90 active:scale-95 text-white transition brand-glow"
+          title="Press Esc twice for instant Next Stranger"
+          :class="[
+            'px-4 py-1.5 text-xs font-semibold rounded-pill text-white spring-interactive brand-glow',
+            escArmed ? 'bg-coral animate-pulse' : 'bg-primary hover:opacity-90'
+          ]"
         >
-          Next ➔
+          {{ escArmed ? 'Press Esc again ➔' : 'Next ➔' }}
         </button>
       </div>
     </header>
@@ -567,12 +687,24 @@ async function handleNextMatch() {
           </div>
         </div>
 
-        <!-- Video Canvas or Placeholder -->
-        <div class="w-full h-full flex flex-col items-center justify-center relative p-4">
-          <!-- Stranger Video Tile -->
+        <!-- Full-Bleed Omegle-Style Video Stage -->
+        <div class="w-full h-full flex flex-col items-center justify-center relative p-2 sm:p-4">
+          <!-- Stranger Video Tile (Full-bleed cinematic stage) -->
           <div
-            class="w-full h-full max-w-lg max-h-[360px] rounded-card border border-border flex flex-col items-center justify-center relative bg-surface overflow-hidden transition-all"
+            class="w-full h-full rounded-card border border-border/80 flex flex-col items-center justify-center relative bg-surface overflow-hidden transition-all shadow-2xl"
           >
+            <!-- Floating Live Emoji Reactions Layer -->
+            <div class="pointer-events-none absolute inset-0 overflow-hidden z-20">
+              <span
+                v-for="r in floatingReactions"
+                :key="r.id"
+                class="absolute bottom-8 text-3xl sm:text-4xl animate-reaction-float drop-shadow-lg"
+                :style="{ left: `${r.left}%` }"
+              >
+                {{ r.emoji }}
+              </span>
+            </div>
+
             <!-- WebRTC Remote Video Feed -->
             <video
               v-show="remoteStream && hasRemoteVideo"
@@ -584,6 +716,15 @@ async function handleNextMatch() {
                 !strangerUnblurred && room.type !== 'text' ? 'blur-2xl scale-105' : 'blur-0'
               ]"
             ></video>
+
+            <!-- Live Partner Name Badge (Bottom Left) -->
+            <div
+              v-if="remoteStream && hasRemoteVideo"
+              class="absolute bottom-3 left-3 z-10 px-3 py-1 rounded-full bg-[#0F1020]/75 backdrop-blur-md border border-white/10 text-xs font-semibold text-white flex items-center gap-1.5"
+            >
+              <span class="w-2 h-2 rounded-full bg-mint animate-pulse"></span>
+              <span>{{ partnerName }}</span>
+            </div>
 
             <!-- Fallback Avatar when remote video is not transmitting -->
             <div v-show="!remoteStream || !hasRemoteVideo" class="flex flex-col items-center gap-2.5">
@@ -611,10 +752,10 @@ async function handleNextMatch() {
             </div>
           </div>
 
-          <!-- Self PIP Tile (Top Right inside Video) -->
+          <!-- Self PIP Tile (Larger Mirrored Preview) -->
           <div
             v-if="room.type !== 'text'"
-            class="absolute top-6 right-6 w-28 h-20 rounded-input bg-surface border border-border shadow-glow flex flex-col items-center justify-center text-xs text-text-muted z-10 overflow-hidden"
+            class="absolute bottom-5 right-5 w-32 h-24 sm:w-44 sm:h-32 rounded-2xl bg-surface border-2 border-[#8B7CFF]/50 shadow-2xl flex flex-col items-center justify-center text-xs text-text-muted z-20 overflow-hidden"
           >
             <video
               v-show="localStream && isCamActive"
@@ -622,7 +763,7 @@ async function handleNextMatch() {
               autoplay
               playsinline
               muted
-              class="w-full h-full object-cover"
+              class="w-full h-full object-cover -scale-x-100"
             ></video>
             <div v-show="!localStream || !isCamActive" class="flex flex-col items-center p-1 text-center">
               <span class="font-semibold text-[11px] text-white">You</span>
@@ -741,6 +882,22 @@ async function handleNextMatch() {
 
       <!-- Chat & Interactive Drawer Section -->
       <section class="w-full md:w-80 lg:w-96 border-t md:border-t-0 md:border-l border-border bg-surface flex flex-col justify-between shrink-0 h-72 md:h-full">
+        <!-- Auto-Icebreaker Card (breaks awkward silence immediately) -->
+        <div class="px-4 py-2.5 border-b border-border/60 bg-surface-2/60 flex items-start justify-between gap-2">
+          <div class="min-w-0">
+            <span class="text-[10px] uppercase tracking-wider font-bold text-mint block">💡 Icebreaker</span>
+            <p class="text-xs text-text-base leading-snug mt-0.5">{{ currentStarterPrompt }}</p>
+          </div>
+          <button
+            type="button"
+            @click="rerollStarterPrompt"
+            title="New Icebreaker"
+            class="px-2 py-1 rounded-lg bg-white/5 hover:bg-primary/20 text-xs spring-interactive shrink-0"
+          >
+            🎲
+          </button>
+        </div>
+
         <!-- Messages stream -->
         <div class="flex-1 overflow-y-auto p-4 space-y-3">
           <div
@@ -767,21 +924,32 @@ async function handleNextMatch() {
               {{ m.text }}
             </div>
           </div>
+
+          <!-- Live Typing Indicator -->
+          <div v-if="partnerIsTyping" class="flex items-center gap-1.5 text-[11px] text-mint animate-pulse pl-1">
+            <span>{{ partnerName }} is typing</span>
+            <span class="tracking-widest">•••</span>
+          </div>
         </div>
 
-        <!-- Floating Quick Reactions Bar -->
+        <!-- Floating Quick Reactions Bar (broadcasts live to both peers) -->
         <div class="px-4 py-1.5 border-t border-border/50 flex items-center justify-between bg-surface-2/40">
-          <button @click="sendReaction('✨')" class="hover:scale-125 transition">✨</button>
-          <button @click="sendReaction('🌿')" class="hover:scale-125 transition">🌿</button>
-          <button @click="sendReaction('😂')" class="hover:scale-125 transition">😂</button>
-          <button @click="sendReaction('❤️')" class="hover:scale-125 transition">❤️</button>
-          <button @click="sendReaction('☕')" class="hover:scale-125 transition">☕</button>
+          <button
+            v-for="emoji in ['🔥', '😂', '💜', '✨', '😮', '👏']"
+            :key="emoji"
+            type="button"
+            @click="sendReaction(emoji)"
+            class="text-base spring-interactive px-1.5 py-0.5 rounded-lg hover:bg-white/10"
+          >
+            {{ emoji }}
+          </button>
         </div>
 
         <!-- Chat Input Bar -->
         <form @submit.prevent="sendMessage" class="p-3 border-t border-border flex items-center gap-2">
           <input
             v-model="inputMessage"
+            @input="handleTypingInput"
             type="text"
             placeholder="Type a calm message..."
             class="flex-1 bg-surface-2 border border-border rounded-input px-3 py-2 text-xs text-text-base placeholder-text-muted focus:outline-none focus:border-primary transition"

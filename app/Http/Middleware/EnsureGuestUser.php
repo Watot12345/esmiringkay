@@ -53,11 +53,22 @@ class EnsureGuestUser
         return $next($request);
     }
 
+    public static function randomHandle(?string $exclude = null): string
+    {
+        for ($i = 0; $i < 6; $i++) {
+            $adjective = self::ADJECTIVES[array_rand(self::ADJECTIVES)];
+            $noun = self::NOUNS[array_rand(self::NOUNS)];
+            $candidate = "{$adjective} {$noun}";
+            if ($candidate !== $exclude) {
+                return $candidate;
+            }
+        }
+
+        return self::ADJECTIVES[0].' '.self::NOUNS[0].' '.random_int(10, 99);
+    }
+
     protected function generateHandle(): string
     {
-        $adjective = self::ADJECTIVES[array_rand(self::ADJECTIVES)];
-        $noun = self::NOUNS[array_rand(self::NOUNS)];
-
-        return "{$adjective} {$noun}";
+        return self::randomHandle();
     }
 }

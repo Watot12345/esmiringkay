@@ -15,6 +15,8 @@ Route::get('/room/{id}', [MeetController::class, 'room'])->name('room.show');
 // 2. Realtime Room actions & WebRTC signaling
 Route::post('/room/{id}/message', [MeetController::class, 'sendMessage'])->name('room.message');
 Route::post('/room/{id}/signal', [MeetController::class, 'signal'])->name('room.signal');
+Route::post('/room/{id}/react', [MeetController::class, 'react'])->name('room.react');
+Route::post('/room/{id}/typing', [MeetController::class, 'typing'])->name('room.typing');
 Route::post('/room/{id}/skip', [MeetController::class, 'skip'])->name('room.skip');
 Route::post('/room/{id}/leave', [MeetController::class, 'leave'])->name('room.leave');
 Route::post('/room/{id}/next', [MeetController::class, 'next'])->middleware('throttle:matching')->name('room.next');
@@ -48,3 +50,4 @@ Route::post('/plaza/events/{id}/rsvp', [PlazaController::class, 'rsvpEvent'])->n
 Route::post('/account/claim', [AccountController::class, 'claim'])->middleware('throttle:10,1')->name('account.claim');
 Route::post('/account/login', [AccountController::class, 'login'])->middleware('throttle:10,1')->name('account.login');
 Route::post('/account/logout', [AccountController::class, 'logout'])->name('account.logout');
+Route::post('/account/reroll-handle', [AccountController::class, 'rerollHandle'])->middleware('throttle:30,1')->name('account.reroll');
