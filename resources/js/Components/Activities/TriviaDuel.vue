@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue';
+import AppIcon from '../AppIcon.vue';
 
 interface Props {
   roomId: string;
@@ -98,7 +99,7 @@ async function handleNextQuestion() {
     <!-- Duel Header & Score Counter -->
     <div class="w-full flex items-center justify-between pb-3 border-b border-[#34376A]/40 mb-3">
       <div class="flex items-center gap-1.5">
-        <span class="text-sm">🎮</span>
+        <AppIcon name="gamepad" class="w-4 h-4 text-gold" />
         <span class="text-xs font-bold text-white tracking-wide">Trivia Duel</span>
       </div>
 
@@ -136,8 +137,8 @@ async function handleNextQuestion() {
           ]"
         >
           <span>{{ option }}</span>
-          <span v-if="isAnswered && idx === currentQuestion.correct">✓</span>
-          <span v-else-if="isAnswered && selectedAnswer === idx">✕</span>
+          <AppIcon v-if="isAnswered && idx === currentQuestion.correct" name="check" class="w-3.5 h-3.5" />
+          <AppIcon v-else-if="isAnswered && selectedAnswer === idx" name="x" class="w-3.5 h-3.5" />
         </button>
       </div>
 
@@ -148,7 +149,7 @@ async function handleNextQuestion() {
           class="px-3.5 py-1.5 rounded-full text-xs font-bold bg-[#8B7CFF] text-white hover:opacity-90 active:scale-95 transition shadow-sm flex items-center gap-1"
         >
           <span>Next Question</span>
-          <span>➔</span>
+          <AppIcon name="arrow-right" class="w-3.5 h-3.5" />
         </button>
       </div>
     </div>

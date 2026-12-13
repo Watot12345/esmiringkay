@@ -2,6 +2,7 @@
 import { ref, onMounted, onUnmounted } from 'vue';
 import { Link, router } from '@inertiajs/vue3';
 import BrandLogo from '../../Components/BrandLogo.vue';
+import AppIcon from '../../Components/AppIcon.vue';
 
 interface Message {
   id: number;
@@ -140,8 +141,8 @@ function getBadgeStyle(type: string) {
 
         <!-- Partner Info -->
         <div class="flex items-center gap-2.5">
-          <div class="w-9 h-9 rounded-full bg-gradient-to-tr from-[#8B7CFF] to-[#FF8A7A] flex items-center justify-center text-sm shadow-sm">
-            {{ connection.partner.avatar || '🎭' }}
+          <div class="w-9 h-9 rounded-full bg-gradient-to-tr from-[#8B7CFF] to-[#FF8A7A] flex items-center justify-center text-white shadow-sm">
+            <AppIcon name="user" class="w-4 h-4" />
           </div>
           <div>
             <div class="flex items-center gap-2">
@@ -182,8 +183,9 @@ function getBadgeStyle(type: string) {
     <!-- Message Stream -->
     <main class="flex-1 overflow-y-auto p-4 sm:p-6 max-w-2xl w-full mx-auto space-y-3">
       <!-- Conversation starter badge -->
-      <div class="py-2 px-4 rounded-2xl bg-[#1A1B33]/60 border border-[#34376A]/40 text-center text-xs text-[#A9A6CC] my-4 mx-auto max-w-sm">
-        <span>✨</span> You kept each other as <strong class="text-white capitalize">{{ connection.type }}</strong>. Say hi!
+      <div class="py-2 px-4 rounded-2xl bg-[#1A1B33]/60 border border-[#34376A]/40 text-center text-xs text-[#A9A6CC] my-4 mx-auto max-w-sm flex items-center justify-center gap-1.5">
+        <AppIcon name="sparkles" class="w-3.5 h-3.5 text-[#8B7CFF]" />
+        <span>You kept each other as <strong class="text-white capitalize">{{ connection.type }}</strong>. Say hi!</span>
       </div>
 
       <div
@@ -221,9 +223,10 @@ function getBadgeStyle(type: string) {
         />
         <button
           type="submit"
+          aria-label="Send message"
           class="w-10 h-10 rounded-full bg-gradient-to-r from-[#8B7CFF] to-[#FF8A7A] text-white flex items-center justify-center shrink-0 hover:scale-105 active:scale-95 transition shadow-[0_4px_16px_rgba(139,124,255,0.4)] cursor-pointer"
         >
-          ➔
+          <AppIcon name="arrow-right" class="w-4 h-4" />
         </button>
       </form>
     </footer>

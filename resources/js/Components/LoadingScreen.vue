@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import BrandLogo from './BrandLogo.vue';
+import AppIcon from './AppIcon.vue';
 
 interface Props {
   statusText?: string;
@@ -51,7 +52,7 @@ defineEmits<{
           @click="$emit('matchCompanion')"
           class="w-full max-w-xs py-2 px-4 rounded-full bg-[#1A1B33] hover:bg-[#24264A] border border-[#8B7CFF]/50 text-white text-xs font-semibold shadow-md transition transform active:scale-95 flex items-center justify-center gap-1.5"
         >
-          <span>✨</span>
+          <AppIcon name="sparkles" class="w-3.5 h-3.5 text-[#8B7CFF]" />
           <span>Match with Test Companion</span>
         </button>
 

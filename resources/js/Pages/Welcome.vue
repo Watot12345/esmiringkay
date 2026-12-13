@@ -3,6 +3,7 @@ import { ref, computed, watch, onUnmounted } from 'vue';
 import { Link, router, usePage } from '@inertiajs/vue3';
 import BrandLogo from '../Components/BrandLogo.vue';
 import LoadingScreen from '../Components/LoadingScreen.vue';
+import AppIcon, { type IconName } from '../Components/AppIcon.vue';
 
 interface Props {
   onlineCount?: number;
@@ -133,7 +134,7 @@ type ModeType = 'text' | 'video' | 'mask';
 interface VibeOption {
   name: VibeType;
   tagline: string;
-  icon: string;
+  icon: IconName;
   accent: string;
   borderClass: string;
   bgClass: string;
@@ -144,7 +145,7 @@ const vibes: VibeOption[] = [
   {
     name: 'Chill',
     tagline: 'Soft, relaxing company',
-    icon: '🌿',
+    icon: 'leaf',
     accent: '#5EEAD4',
     borderClass: 'border-mint',
     bgClass: 'bg-mint/15',
@@ -153,7 +154,7 @@ const vibes: VibeOption[] = [
   {
     name: 'Vent',
     tagline: 'Safe space to decompress',
-    icon: '☁️',
+    icon: 'cloud',
     accent: '#7FB3FF',
     borderClass: 'border-[#7FB3FF]',
     bgClass: 'bg-[#7FB3FF]/15',
@@ -162,7 +163,7 @@ const vibes: VibeOption[] = [
   {
     name: 'Play',
     tagline: 'Trivia duels & banter',
-    icon: '🎮',
+    icon: 'gamepad',
     accent: '#FFD36E',
     borderClass: 'border-gold',
     bgClass: 'bg-gold/15',
@@ -171,7 +172,7 @@ const vibes: VibeOption[] = [
   {
     name: 'Spark',
     tagline: 'Warm curious connections',
-    icon: '✨',
+    icon: 'sparkles',
     accent: '#FF8A7A',
     borderClass: 'border-coral',
     bgClass: 'bg-coral/15',
@@ -180,7 +181,7 @@ const vibes: VibeOption[] = [
   {
     name: 'Debate',
     tagline: 'Playful friendly hot takes',
-    icon: '⚡',
+    icon: 'zap',
     accent: '#8B7CFF',
     borderClass: 'border-primary',
     bgClass: 'bg-primary/15',
@@ -393,9 +394,9 @@ async function handleStart() {
             @click="handleRerollName"
             :disabled="isRerolling"
             title="Reroll random handle"
-            class="ml-0.5 px-1.5 py-0.5 rounded-full bg-white/10 hover:bg-[#8B7CFF]/30 text-[11px] text-white spring-interactive disabled:opacity-50"
+            class="ml-0.5 p-1 rounded-full bg-white/10 hover:bg-[#8B7CFF]/30 text-white spring-interactive disabled:opacity-50"
           >
-            🎲
+            <AppIcon name="shuffle" class="w-3.5 h-3.5" />
           </button>
         </div>
       </div>
@@ -405,14 +406,14 @@ async function handleStart() {
           href="/circle"
           class="bg-[#1A1B33]/80 hover:bg-[#24264A] backdrop-blur-xl px-3.5 py-1.5 rounded-full border border-[#34376A]/60 text-xs text-[#A9A6CC] hover:text-white flex items-center gap-1.5 transition shadow-sm"
         >
-          <span>⭕</span>
+          <AppIcon name="circle-dot" class="w-3.5 h-3.5 text-[#8B7CFF]" />
           <span class="font-semibold">Circle</span>
         </Link>
         <Link
           href="/plaza"
           class="bg-[#1A1B33]/80 hover:bg-[#24264A] backdrop-blur-xl px-3.5 py-1.5 rounded-full border border-[#34376A]/60 text-xs text-[#A9A6CC] hover:text-white flex items-center gap-1.5 transition shadow-sm"
         >
-          <span>🏮</span>
+          <AppIcon name="compass" class="w-3.5 h-3.5 text-[#5EEAD4]" />
           <span class="font-semibold">Plaza</span>
         </Link>
       </div>
@@ -441,7 +442,8 @@ async function handleStart() {
       <div class="w-full max-w-xl flex flex-col items-center mb-7">
         <div class="flex items-center justify-between w-full px-2 mb-3">
           <span class="text-xs uppercase tracking-wider text-[#A9A6CC] font-bold flex items-center gap-1.5">
-            <span>✨</span> What vibe are you feeling?
+            <AppIcon name="sparkles" class="w-3.5 h-3.5 text-[#8B7CFF]" />
+            <span>What vibe are you feeling?</span>
           </span>
           <span class="text-xs font-medium" :style="{ color: activeVibeData.accent }">
             {{ activeVibeData.tagline }}
@@ -455,15 +457,15 @@ async function handleStart() {
             :key="vibe.name"
             @click="selectedVibe = vibe.name"
             :class="[
-              'relative group flex flex-col items-center p-3 rounded-2xl border transition-all duration-300 transform active:scale-95 text-center',
+              'relative group flex flex-col items-center p-3 rounded-2xl border spring-interactive text-center',
               selectedVibe === vibe.name
                 ? `${vibe.bgClass} ${vibe.borderClass} ${vibe.glowClass} -translate-y-1 scale-105`
                 : 'bg-[#1A1B33]/70 hover:bg-[#24264A]/80 border-[#34376A]/50 hover:border-[#8B7CFF]/50 text-[#A9A6CC] hover:text-white'
             ]"
           >
             <!-- Animated Icon -->
-            <span class="text-2xl mb-1 transition-transform duration-300 group-hover:scale-125">
-              {{ vibe.icon }}
+            <span class="mb-1.5 transition-transform duration-300 group-hover:scale-110" :style="{ color: vibe.accent }">
+              <AppIcon :name="vibe.icon" class="w-6 h-6" />
             </span>
 
             <span
@@ -497,7 +499,7 @@ async function handleStart() {
                 : 'text-[#A9A6CC] hover:text-white hover:bg-white/5'
             ]"
           >
-            <span>💬</span>
+            <AppIcon name="message" class="w-3.5 h-3.5" />
             <span>Text Chat</span>
             <span
               v-if="queueCounts.text > 0"
@@ -516,7 +518,7 @@ async function handleStart() {
                 : 'text-[#A9A6CC] hover:text-white hover:bg-white/5'
             ]"
           >
-            <span>📹</span>
+            <AppIcon name="video" class="w-3.5 h-3.5" />
             <span>Video Call</span>
             <span
               v-if="queueCounts.video > 0"
@@ -535,7 +537,7 @@ async function handleStart() {
                 : 'text-[#A9A6CC] hover:text-white hover:bg-white/5'
             ]"
           >
-            <span>🎭</span>
+            <AppIcon name="mask" class="w-3.5 h-3.5" />
             <span>Mask Mode</span>
             <span
               v-if="queueCounts.mask > 0"
@@ -559,7 +561,8 @@ async function handleStart() {
             @click="toggleCameraPreview"
             class="px-3.5 py-1.5 rounded-full text-[11px] font-semibold bg-[#1A1B33]/90 border border-[#34376A] hover:border-[#5EEAD4] text-[#D6D2FF] hover:text-white spring-interactive flex items-center gap-1.5"
           >
-            <span>{{ isPreviewOpen ? '✕ Hide Mirror' : (selectedMode === 'mask' ? '🎭 Preview Live Pixel Mask' : '📷 Test Your Camera') }}</span>
+            <AppIcon :name="isPreviewOpen ? 'x' : (selectedMode === 'mask' ? 'mask' : 'camera')" class="w-3.5 h-3.5" />
+            <span>{{ isPreviewOpen ? 'Hide Mirror' : (selectedMode === 'mask' ? 'Preview Live Pixel Mask' : 'Test Your Camera') }}</span>
           </button>
 
           <p v-if="previewError" class="text-[11px] text-[#FF8A7A] mt-1.5">{{ previewError }}</p>
@@ -585,8 +588,9 @@ async function handleStart() {
               height="240"
               class="w-full h-full object-cover -scale-x-100"
             ></canvas>
-            <span class="absolute bottom-2 left-2 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#0F1020]/80 text-[#5EEAD4] border border-white/10">
-              {{ selectedMode === 'mask' ? '🎭 Pixel Mask Live' : '● Camera Ready' }}
+            <span class="absolute bottom-2 left-2 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#0F1020]/80 text-[#5EEAD4] border border-white/10 flex items-center gap-1">
+              <AppIcon :name="selectedMode === 'mask' ? 'mask' : 'camera'" class="w-3 h-3" />
+              <span>{{ selectedMode === 'mask' ? 'Pixel Mask Live' : 'Camera Ready' }}</span>
             </span>
           </div>
         </div>
@@ -601,26 +605,27 @@ async function handleStart() {
         <span class="absolute inset-0 w-1/2 h-full bg-white/20 skew-x-12 -translate-x-full group-hover:translate-x-[300%] transition-transform duration-1000 ease-in-out"></span>
 
         <span>Enter the Plaza</span>
-        <span class="text-lg transition-transform duration-300 group-hover:translate-x-1">➔</span>
+        <AppIcon name="arrow-right" class="w-4 h-4 transition-transform duration-300 group-hover:translate-x-1" />
       </button>
 
       <span class="text-[11px] text-[#A9A6CC]/60 mt-3 flex items-center gap-1.5">
-        <span>⚡</span> Matches average ~8 seconds
+        <AppIcon name="zap" class="w-3.5 h-3.5 text-[#FFD36E]" />
+        <span>Matches average ~8 seconds</span>
       </span>
     </main>
 
     <!-- Bottom Reassurance Banner -->
     <footer class="w-full max-w-xl mx-auto px-4 py-5 flex items-center justify-center gap-6 text-[11px] text-[#A9A6CC]/60 relative z-10 border-t border-[#34376A]/30">
       <div class="flex items-center gap-1.5">
-        <span>🛡️</span>
+        <AppIcon name="shield" class="w-3.5 h-3.5 text-[#5EEAD4]" />
         <span>Accountable & 18+</span>
       </div>
       <div class="flex items-center gap-1.5">
-        <span>⚡</span>
+        <AppIcon name="zap" class="w-3.5 h-3.5 text-[#FFD36E]" />
         <span>Instant Skip Anytime</span>
       </div>
       <div class="flex items-center gap-1.5">
-        <span>🔒</span>
+        <AppIcon name="lock" class="w-3.5 h-3.5 text-[#8B7CFF]" />
         <span>Zero Call Recording</span>
       </div>
     </footer>

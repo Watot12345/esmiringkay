@@ -2,6 +2,7 @@
 import { ref, onMounted, onUnmounted, nextTick } from 'vue';
 import { Head, Link, router } from '@inertiajs/vue3';
 import BrandLogo from '@/Components/BrandLogo.vue';
+import AppIcon from '@/Components/AppIcon.vue';
 
 interface Member {
   id: number;
@@ -316,9 +317,9 @@ const participantSlots = computed(() => {
                   <!-- Mute Badge -->
                   <div
                     v-if="slot.member.is_muted"
-                    class="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-rose-500/90 text-white flex items-center justify-center text-xs shadow-md"
+                    class="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-rose-500/90 text-white flex items-center justify-center shadow-md"
                   >
-                    🔇
+                    <AppIcon name="mic-off" class="w-3.5 h-3.5" />
                   </div>
                 </div>
 
@@ -384,7 +385,8 @@ const participantSlots = computed(() => {
                 ? 'bg-rose-500/20 border-rose-500/40 text-rose-300'
                 : 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300'"
             >
-              <span>{{ isMicMuted ? '🔇 Mic Muted' : '🎙️ Mic Active' }}</span>
+              <AppIcon :name="isMicMuted ? 'mic-off' : 'mic'" class="w-3.5 h-3.5" />
+              <span>{{ isMicMuted ? 'Mic Muted' : 'Mic Active' }}</span>
             </button>
           </div>
 
@@ -433,8 +435,9 @@ const participantSlots = computed(() => {
         </div>
 
         <!-- Error Feedback -->
-        <div v-if="errorMessage" class="px-4 py-2 bg-rose-500/20 border-t border-rose-500/40 text-xs text-rose-300">
-          ⚠️ {{ errorMessage }}
+        <div v-if="errorMessage" class="px-4 py-2 bg-rose-500/20 border-t border-rose-500/40 text-xs text-rose-300 flex items-center gap-1.5">
+          <AppIcon name="alert" class="w-3.5 h-3.5 shrink-0" />
+          <span>{{ errorMessage }}</span>
         </div>
 
         <!-- Chat Input Form -->
@@ -455,8 +458,9 @@ const participantSlots = computed(() => {
               Send
             </button>
           </div>
-          <div class="text-[10px] text-slate-500 mt-2 text-center flex items-center justify-center gap-1">
-            <span>🛡️ Protected by Sentinel AI moderation</span>
+          <div class="text-[10px] text-slate-500 mt-2 text-center flex items-center justify-center gap-1.5">
+            <AppIcon name="shield" class="w-3 h-3 text-[#5EEAD4]" />
+            <span>Protected by Sentinel AI moderation</span>
           </div>
         </form>
       </aside>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted } from 'vue';
+import AppIcon from '../AppIcon.vue';
 
 interface Props {
   roomId: string;
@@ -141,7 +142,7 @@ async function clearCanvas() {
     <!-- Header Controls -->
     <div class="w-full flex items-center justify-between mb-2 px-1">
       <div class="flex items-center gap-1.5">
-        <span class="text-sm">🎨</span>
+        <AppIcon name="palette" class="w-4 h-4 text-[#8B7CFF]" />
         <span class="text-xs font-bold text-white tracking-wide">Shared Doodle Board</span>
       </div>
 

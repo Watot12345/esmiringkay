@@ -2,6 +2,7 @@
 import { ref, computed } from 'vue';
 import { Head, Link, router } from '@inertiajs/vue3';
 import BrandLogo from '@/Components/BrandLogo.vue';
+import AppIcon, { type IconName } from '@/Components/AppIcon.vue';
 
 interface Member {
   user_id: number;
@@ -91,12 +92,12 @@ const filteredRooms = computed(() => {
 });
 
 // Daily Prompt Form
-const moodEmojis = [
-  { score: 1, emoji: '😫', label: 'Overwhelmed' },
-  { score: 2, emoji: '😔', label: 'Drained' },
-  { score: 3, emoji: '😐', label: 'Neutral' },
-  { score: 4, emoji: '😊', label: 'Calm' },
-  { score: 5, emoji: '🥰', label: 'Serene' },
+const moodOptions: Array<{ score: number; icon: IconName; label: string }> = [
+  { score: 1, icon: 'cloud', label: 'Overwhelmed' },
+  { score: 2, icon: 'frown', label: 'Drained' },
+  { score: 3, icon: 'meh', label: 'Neutral' },
+  { score: 4, icon: 'smile', label: 'Calm' },
+  { score: 5, icon: 'sun', label: 'Serene' },
 ];
 const promptAnswer = ref('');
 const promptMood = ref(3);
@@ -297,16 +298,16 @@ const getVibeColor = (vibe: string) => {
               <div class="flex items-center gap-3">
                 <button
                   type="button"
-                  v-for="emoji in moodEmojis"
-                  :key="emoji.score"
-                  @click="promptMood = emoji.score"
-                  :title="emoji.label"
-                  class="w-11 h-11 rounded-2xl flex items-center justify-center text-xl transition-all border"
-                  :class="promptMood === emoji.score 
-                    ? 'bg-[#8B7CFF]/30 border-[#8B7CFF] scale-110 shadow-lg shadow-[#8B7CFF]/20 ring-2 ring-[#8B7CFF]/40' 
-                    : 'bg-white/5 border-white/10 hover:bg-white/10'"
+                  v-for="mood in moodOptions"
+                  :key="mood.score"
+                  @click="promptMood = mood.score"
+                  :title="mood.label"
+                  class="w-11 h-11 rounded-2xl flex items-center justify-center transition-all border text-slate-200"
+                  :class="promptMood === mood.score 
+                    ? 'bg-[#8B7CFF]/30 border-[#8B7CFF] text-white scale-110 shadow-lg shadow-[#8B7CFF]/20 ring-2 ring-[#8B7CFF]/40' 
+                    : 'bg-white/5 border-white/10 hover:bg-white/10 text-slate-400'"
                 >
-                  {{ emoji.emoji }}
+                  <AppIcon :name="mood.icon" class="w-5 h-5" />
                 </button>
               </div>
             </div>
@@ -549,8 +550,8 @@ const getVibeColor = (vibe: string) => {
                 ? 'bg-[#8B7CFF]/15 border-[#8B7CFF]/40 shadow-sm shadow-[#8B7CFF]/20'
                 : 'bg-white/[0.02] border-white/5 opacity-50'"
             >
-              <div class="w-10 h-10 mx-auto rounded-xl flex items-center justify-center text-lg" :class="badges.unlocked_ids.includes(b.id) ? 'bg-[#8B7CFF]/20 text-[#8B7CFF]' : 'bg-slate-800 text-slate-500'">
-                ✨
+              <div class="w-10 h-10 mx-auto rounded-xl flex items-center justify-center" :class="badges.unlocked_ids.includes(b.id) ? 'bg-[#8B7CFF]/20 text-[#8B7CFF]' : 'bg-slate-800 text-slate-500'">
+                <AppIcon name="sparkles" class="w-5 h-5" />
               </div>
               <div class="text-xs font-bold text-white truncate">{{ b.name }}</div>
               <p class="text-[10px] text-slate-400 line-clamp-2">{{ b.description }}</p>
@@ -570,16 +571,16 @@ const getVibeColor = (vibe: string) => {
       <div class="w-full max-w-md rounded-3xl p-6 bg-[#1A1B33] border border-[#8B7CFF]/30 shadow-2xl space-y-5 animate-in fade-in zoom-in-95 duration-200">
         <div class="flex items-center justify-between border-b border-slate-800 pb-4">
           <div class="flex items-center gap-2.5">
-            <div class="w-8 h-8 rounded-xl bg-[#8B7CFF]/20 text-[#8B7CFF] flex items-center justify-center font-bold">
-              ✦
+            <div class="w-8 h-8 rounded-xl bg-[#8B7CFF]/20 text-[#8B7CFF] flex items-center justify-center">
+              <AppIcon name="sparkles" class="w-4 h-4" />
             </div>
             <div>
               <h3 class="text-base font-bold text-white">Host a Plaza Space</h3>
               <p class="text-[11px] text-slate-400">Open a cozy circle for fellow night owls</p>
             </div>
           </div>
-          <button @click="closeCreateModal" class="text-slate-400 hover:text-white p-1">
-            ✕
+          <button @click="closeCreateModal" aria-label="Close modal" class="text-slate-400 hover:text-white p-1">
+            <AppIcon name="x" class="w-4 h-4" />
           </button>
         </div>
 

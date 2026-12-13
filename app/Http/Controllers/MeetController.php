@@ -252,7 +252,7 @@ class MeetController extends Controller
     public function react(Request $request, string $id): JsonResponse
     {
         $validated = $request->validate([
-            'emoji' => 'required|string|in:🔥,😂,💜,✨,😮,👏',
+            'emoji' => 'required|string|in:flame,smile,heart,sparkles,star,thumbs-up,🔥,😂,💜,✨,😮,👏',
         ]);
 
         $room = Room::findOrFail($id);

@@ -2,6 +2,7 @@
 import { ref, computed } from 'vue';
 import { Link, router, usePage } from '@inertiajs/vue3';
 import BrandLogo from '../../Components/BrandLogo.vue';
+import AppIcon, { type IconName } from '../../Components/AppIcon.vue';
 
 interface ConnectionItem {
   id: number;
@@ -90,12 +91,12 @@ const filteredConnections = computed(() => {
   return props.connections.filter((c) => c.type === activeFilter.value);
 });
 
-const filters = [
-  { id: 'all' as FilterType, label: 'All Keeps', icon: '⭕' },
-  { id: 'friend' as FilterType, label: 'Friends', icon: '🌿', color: 'text-mint' },
-  { id: 'rival' as FilterType, label: 'Rivals', icon: '🎮', color: 'text-gold' },
-  { id: 'spark' as FilterType, label: 'Sparks', icon: '✨', color: 'text-coral' },
-  { id: 'confidant' as FilterType, label: 'Confidants', icon: '☁️', color: 'text-[#7FB3FF]' },
+const filters: Array<{ id: FilterType; label: string; icon: IconName; color?: string }> = [
+  { id: 'all', label: 'All Keeps', icon: 'circle-dot' },
+  { id: 'friend', label: 'Friends', icon: 'leaf', color: 'text-mint' },
+  { id: 'rival', label: 'Rivals', icon: 'gamepad', color: 'text-gold' },
+  { id: 'spark', label: 'Sparks', icon: 'sparkles', color: 'text-coral' },
+  { id: 'confidant', label: 'Confidants', icon: 'cloud', color: 'text-[#7FB3FF]' },
 ];
 
 function getBadgeStyle(type: string) {
@@ -137,14 +138,14 @@ function getBadgeStyle(type: string) {
           href="/plaza"
           class="px-3 py-1.5 rounded-full text-xs font-semibold bg-[#1A1B33] border border-[#34376A] text-[#A9A6CC] hover:text-white hover:border-[#8B7CFF] transition flex items-center gap-1.5 shadow-sm"
         >
-          <span>🏮</span>
+          <AppIcon name="compass" class="w-3.5 h-3.5 text-[#5EEAD4]" />
           <span>Plaza</span>
         </Link>
         <Link
           href="/"
           class="px-3.5 py-1.5 rounded-full text-xs font-semibold bg-[#1A1B33] border border-[#34376A] text-[#F4F2FF] hover:border-[#8B7CFF] transition flex items-center gap-1.5 shadow-sm"
         >
-          <span>💫</span>
+          <AppIcon name="sparkles" class="w-3.5 h-3.5 text-[#8B7CFF]" />
           <span>Meet</span>
         </Link>
       </div>
@@ -194,9 +195,10 @@ function getBadgeStyle(type: string) {
           <button
             type="button"
             @click="closeAccountDialog"
-            class="text-xs text-[#A9A6CC] hover:text-white px-2 py-1"
+            aria-label="Close dialog"
+            class="text-xs text-[#A9A6CC] hover:text-white p-1"
           >
-            ✕
+            <AppIcon name="x" class="w-4 h-4" />
           </button>
         </div>
 
@@ -263,7 +265,7 @@ function getBadgeStyle(type: string) {
       <!-- Circle Hero Intro -->
       <div class="mb-6">
         <h1 class="text-xl sm:text-2xl font-bold tracking-tight text-white flex items-center gap-2">
-          <span>⭕</span>
+          <AppIcon name="circle-dot" class="w-5 h-5 text-[#8B7CFF]" />
           <span>Your Circle of Keeps</span>
         </h1>
         <p class="text-xs sm:text-sm text-[#A9A6CC] mt-1">
@@ -284,7 +286,7 @@ function getBadgeStyle(type: string) {
               : 'bg-[#1A1B33]/80 text-[#A9A6CC] border-[#34376A]/60 hover:border-[#8B7CFF]/50 hover:text-white'
           ]"
         >
-          <span>{{ filter.icon }}</span>
+          <AppIcon :name="filter.icon" class="w-3.5 h-3.5" />
           <span>{{ filter.label }}</span>
         </button>
       </div>
@@ -301,8 +303,8 @@ function getBadgeStyle(type: string) {
             <div class="flex items-center gap-3.5">
               <!-- Avatar with presence dot -->
               <div class="relative">
-                <div class="w-12 h-12 rounded-full bg-gradient-to-tr from-[#8B7CFF] to-[#FF8A7A] flex items-center justify-center text-xl shadow-md">
-                  {{ conn.partner.avatar || '🎭' }}
+                <div class="w-12 h-12 rounded-full bg-gradient-to-tr from-[#8B7CFF] to-[#FF8A7A] flex items-center justify-center text-white shadow-md">
+                  <AppIcon name="user" class="w-5 h-5" />
                 </div>
                 <span
                   v-if="conn.is_online"
@@ -342,7 +344,7 @@ function getBadgeStyle(type: string) {
               <span v-if="conn.last_message" class="text-[11px] text-[#A9A6CC]/60 font-mono">
                 {{ conn.last_message.time }}
               </span>
-              <span class="text-[#A9A6CC]/40 group-hover:text-white transition-colors">➔</span>
+              <AppIcon name="arrow-right" class="w-4 h-4 text-[#A9A6CC]/40 group-hover:text-white transition-colors" />
             </div>
           </div>
         </Link>
@@ -353,8 +355,8 @@ function getBadgeStyle(type: string) {
         v-else
         class="p-10 rounded-3xl bg-[#1A1B33]/50 border border-[#34376A]/40 text-center flex flex-col items-center justify-center my-6"
       >
-        <div class="w-16 h-16 rounded-full bg-[#24264A] flex items-center justify-center text-2xl mb-4 shadow-inner">
-          ⭕
+        <div class="w-16 h-16 rounded-full bg-[#24264A] flex items-center justify-center text-[#8B7CFF] mb-4 shadow-inner">
+          <AppIcon name="circle-dot" class="w-7 h-7" />
         </div>
         <h3 class="text-base font-bold text-white">Your Circle is waiting</h3>
         <p class="text-xs text-[#A9A6CC] max-w-sm mt-1 mb-6">
@@ -362,9 +364,10 @@ function getBadgeStyle(type: string) {
         </p>
         <Link
           href="/"
-          class="px-6 py-3 rounded-full bg-gradient-to-r from-[#8B7CFF] to-[#FF8A7A] text-white font-bold text-xs shadow-[0_6px_24px_rgba(139,124,255,0.4)] hover:scale-105 active:scale-95 transition"
+          class="px-6 py-3 rounded-full bg-gradient-to-r from-[#8B7CFF] to-[#FF8A7A] text-white font-bold text-xs shadow-[0_6px_24px_rgba(139,124,255,0.4)] hover:scale-105 active:scale-95 transition inline-flex items-center gap-2"
         >
-          Enter the Plaza ➔
+          <span>Enter the Plaza</span>
+          <AppIcon name="arrow-right" class="w-3.5 h-3.5" />
         </Link>
       </div>
     </main>

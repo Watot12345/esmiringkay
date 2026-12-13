@@ -3,6 +3,7 @@ import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
 import { router } from '@inertiajs/vue3';
 import BrandLogo from '../../Components/BrandLogo.vue';
 import LoadingScreen from '../../Components/LoadingScreen.vue';
+import AppIcon, { type IconName } from '../../Components/AppIcon.vue';
 import { useWebRTC } from '../../Composables/useWebRTC';
 import { useSoundEffects } from '../../Composables/useSoundEffects';
 import DoodleBoard from '../../Components/Activities/DoodleBoard.vue';
@@ -33,10 +34,36 @@ const props = withDefaults(defineProps<Props>(), {
 const myUserId = props.currentUserId;
 const { isMuted, toggleMute, playMatch, playMessage, playReaction, playKeep } = useSoundEffects();
 
+const reactionOptions: Array<{ key: IconName; label: string; colorClass: string }> = [
+  { key: 'flame', label: 'Fire', colorClass: 'text-[#FF8A7A]' },
+  { key: 'smile', label: 'Smile', colorClass: 'text-[#FFD36E]' },
+  { key: 'heart', label: 'Heart', colorClass: 'text-[#FF5C7A]' },
+  { key: 'sparkles', label: 'Sparkle', colorClass: 'text-[#8B7CFF]' },
+  { key: 'star', label: 'Star', colorClass: 'text-[#5EEAD4]' },
+  { key: 'thumbs-up', label: 'Nice', colorClass: 'text-[#7FB3FF]' },
+];
+
+const postCallMoods: Array<{ icon: IconName; label: string }> = [
+  { icon: 'frown', label: 'Heavy' },
+  { icon: 'meh', label: 'Neutral' },
+  { icon: 'smile', label: 'Better' },
+  { icon: 'sun', label: 'Light' },
+  { icon: 'sparkles', label: 'Uplifted' },
+];
+
+function resolveReactionIcon(raw: string): IconName {
+  const valid: IconName[] = ['flame', 'smile', 'heart', 'sparkles', 'star', 'thumbs-up'];
+  return valid.includes(raw as IconName) ? (raw as IconName) : 'sparkles';
+}
+
+function getReactionColor(icon: IconName): string {
+  return reactionOptions.find((r) => r.key === icon)?.colorClass ?? 'text-[#8B7CFF]';
+}
+
 // Floating live reactions, typing indicator, and Omegle Esc-Esc state
 interface FloatingReaction {
   id: number;
-  emoji: string;
+  icon: IconName;
   left: number;
 }
 const floatingReactions = ref<FloatingReaction[]>([]);
@@ -48,10 +75,10 @@ let typingStopTimer: ReturnType<typeof setTimeout> | null = null;
 let partnerTypingTimeout: ReturnType<typeof setTimeout> | null = null;
 let lastTypingSentAt = 0;
 
-function spawnFloatingReaction(emoji: string) {
+function spawnFloatingReaction(raw: string) {
   const id = Date.now() + Math.random();
   const left = 15 + Math.floor(Math.random() * 70);
-  floatingReactions.value.push({ id, emoji, left });
+  floatingReactions.value.push({ id, icon: resolveReactionIcon(raw), left });
   playReaction();
   setTimeout(() => {
     floatingReactions.value = floatingReactions.value.filter((r) => r.id !== id);
@@ -597,26 +624,28 @@ async function handleNextMatch() {
           type="button"
           @click="toggleMute"
           :title="isMuted ? 'Unmute chimes' : 'Mute chimes'"
-          class="px-2.5 py-1 text-xs rounded-pill bg-surface-2 border border-border text-text-muted hover:text-white transition"
+          class="px-2.5 py-1.5 text-xs rounded-pill bg-surface-2 border border-border text-text-muted hover:text-white transition inline-flex items-center justify-center"
         >
-          {{ isMuted ? '🔇' : '🔊' }}
+          <AppIcon :name="isMuted ? 'volume-off' : 'volume'" class="w-4 h-4" />
         </button>
         <button
           @click="handlePanicSkip"
           title="Panic Skip (Immediate Exit)"
-          class="px-2.5 py-1 text-xs font-medium rounded-pill text-danger bg-danger/10 hover:bg-danger/20 transition"
+          class="px-2.5 py-1 text-xs font-medium rounded-pill text-danger bg-danger/10 hover:bg-danger/20 transition inline-flex items-center gap-1"
         >
-          🚨 Panic
+          <AppIcon name="alert" class="w-3.5 h-3.5" />
+          <span>Panic</span>
         </button>
         <button
           @click="handleNextMatch"
           title="Press Esc twice for instant Next Stranger"
           :class="[
-            'px-4 py-1.5 text-xs font-semibold rounded-pill text-white spring-interactive brand-glow',
+            'px-4 py-1.5 text-xs font-semibold rounded-pill text-white spring-interactive brand-glow inline-flex items-center gap-1',
             escArmed ? 'bg-coral animate-pulse' : 'bg-primary hover:opacity-90'
           ]"
         >
-          {{ escArmed ? 'Press Esc again ➔' : 'Next ➔' }}
+          <span>{{ escArmed ? 'Press Esc again' : 'Next' }}</span>
+          <AppIcon name="arrow-right" class="w-3.5 h-3.5" />
         </button>
       </div>
     </header>
@@ -642,14 +671,16 @@ async function handleNextMatch() {
       v-if="room.type === 'mask' && isMaskMode && isConnected"
       class="px-4 py-2 bg-primary/15 border-b border-primary/30 text-xs flex items-center justify-between gap-3 z-20"
     >
-      <span v-if="unmaskRequestedByPeer" class="text-white font-medium">
-        🎭 {{ partnerName }} wants to unmask together!
+      <span v-if="unmaskRequestedByPeer" class="text-white font-medium inline-flex items-center gap-1.5">
+        <AppIcon name="mask" class="w-4 h-4 text-[#FF8A7A] shrink-0" />
+        <span>{{ partnerName }} wants to unmask together!</span>
       </span>
       <span v-else-if="unmaskRequestedByMe" class="text-[#D6D2FF]">
         Waiting for {{ partnerName }} to accept mutual unmask...
       </span>
-      <span v-else class="text-[#D6D2FF]">
-        🎭 Pixel Mask active — both sides stay masked until you mutually reveal.
+      <span v-else class="text-[#D6D2FF] inline-flex items-center gap-1.5">
+        <AppIcon name="mask" class="w-4 h-4 text-[#8B7CFF] shrink-0" />
+        <span>Pixel Mask active — both sides stay masked until you mutually reveal.</span>
       </span>
 
       <button
@@ -675,33 +706,24 @@ async function handleNextMatch() {
       
       <!-- Video / WebRTC Presence Stage -->
       <section class="flex-1 bg-surface-2 relative flex items-center justify-center overflow-hidden min-h-[220px]">
-        <!-- Floating Reactions -->
-        <div class="absolute inset-0 pointer-events-none z-30 overflow-hidden">
-          <div
-            v-for="r in reactions"
-            :key="r.id"
-            :style="{ left: `${r.x}%` }"
-            class="absolute bottom-4 text-3xl animate-[bounce_2s_infinite] transition-all"
-          >
-            {{ r.emoji }}
-          </div>
-        </div>
-
         <!-- Full-Bleed Omegle-Style Video Stage -->
         <div class="w-full h-full flex flex-col items-center justify-center relative p-2 sm:p-4">
           <!-- Stranger Video Tile (Full-bleed cinematic stage) -->
           <div
             class="w-full h-full rounded-card border border-border/80 flex flex-col items-center justify-center relative bg-surface overflow-hidden transition-all shadow-2xl"
           >
-            <!-- Floating Live Emoji Reactions Layer -->
+            <!-- Floating Live Icon Reactions Layer -->
             <div class="pointer-events-none absolute inset-0 overflow-hidden z-20">
               <span
                 v-for="r in floatingReactions"
                 :key="r.id"
-                class="absolute bottom-8 text-3xl sm:text-4xl animate-reaction-float drop-shadow-lg"
+                :class="[
+                  'absolute bottom-8 w-11 h-11 rounded-full bg-[#0F1020]/80 border border-white/15 backdrop-blur-md flex items-center justify-center animate-reaction-float drop-shadow-lg',
+                  getReactionColor(r.icon)
+                ]"
                 :style="{ left: `${r.left}%` }"
               >
-                {{ r.emoji }}
+                <AppIcon :name="r.icon" class="w-6 h-6" />
               </span>
             </div>
 
@@ -728,11 +750,14 @@ async function handleNextMatch() {
 
             <!-- Fallback Avatar when remote video is not transmitting -->
             <div v-show="!remoteStream || !hasRemoteVideo" class="flex flex-col items-center gap-2.5">
-              <div class="w-20 h-20 rounded-full bg-gradient-to-tr from-primary to-coral flex items-center justify-center text-3xl shadow-glow">
-                {{ isMaskMode ? '🎭' : '✨' }}
+              <div class="w-20 h-20 rounded-full bg-gradient-to-tr from-primary to-coral flex items-center justify-center text-white shadow-glow">
+                <AppIcon :name="isMaskMode ? 'mask' : 'sparkles'" class="w-9 h-9" />
               </div>
               <span class="text-xs text-text-muted font-medium">{{ partnerName }}</span>
-              <span v-if="isConnected" class="text-[11px] text-mint font-semibold">● Peer Connected</span>
+              <span v-if="isConnected" class="text-[11px] text-mint font-semibold inline-flex items-center gap-1.5">
+                <span class="w-1.5 h-1.5 rounded-full bg-mint"></span>
+                <span>Peer Connected</span>
+              </span>
               <span v-else-if="isConnecting" class="text-[11px] text-gold font-semibold animate-pulse">Connecting...</span>
             </div>
 
@@ -741,7 +766,7 @@ async function handleNextMatch() {
               v-if="!strangerUnblurred && room.type !== 'text' && remoteStream && hasRemoteVideo"
               class="absolute inset-0 bg-surface/50 backdrop-blur-sm flex flex-col items-center justify-center p-4 text-center z-10"
             >
-              <span class="text-xl mb-1">🔒</span>
+              <AppIcon name="lock" class="w-6 h-6 text-white mb-2" />
               <p class="text-xs text-white font-medium drop-shadow mb-3">Camera detected! Starts blurred for comfort</p>
               <button
                 @click="strangerUnblurred = true"
@@ -801,9 +826,10 @@ async function handleNextMatch() {
             <div class="w-full max-w-md relative">
               <button
                 @click="activeActivity = 'none'"
+                aria-label="Close Doodle Board"
                 class="absolute -top-3 -right-3 w-7 h-7 rounded-full bg-[#24264A] text-white border border-[#34376A] flex items-center justify-center text-xs z-30 hover:bg-danger transition cursor-pointer"
               >
-                ✕
+                <AppIcon name="x" class="w-3.5 h-3.5" />
               </button>
               <DoodleBoard :room-id="room.id" />
             </div>
@@ -817,9 +843,10 @@ async function handleNextMatch() {
             <div class="w-full max-w-md relative">
               <button
                 @click="activeActivity = 'none'"
+                aria-label="Close Trivia Duel"
                 class="absolute -top-3 -right-3 w-7 h-7 rounded-full bg-[#24264A] text-white border border-[#34376A] flex items-center justify-center text-xs z-30 hover:bg-danger transition cursor-pointer"
               >
-                ✕
+                <AppIcon name="x" class="w-3.5 h-3.5" />
               </button>
               <TriviaDuel :room-id="room.id" />
             </div>
@@ -833,9 +860,12 @@ async function handleNextMatch() {
             <div class="bg-[#1A1B33] border border-[#34376A] rounded-2xl max-w-sm w-full p-5 shadow-2xl relative">
               <div class="flex items-center justify-between pb-3 border-b border-[#34376A]/50 mb-4">
                 <span class="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-1.5">
-                  <span>🎲</span> Shared Activities
+                  <AppIcon name="gamepad" class="w-4 h-4 text-[#8B7CFF]" />
+                  <span>Shared Activities</span>
                 </span>
-                <button @click="showActivities = false" class="text-xs text-[#A9A6CC] hover:text-white p-1 cursor-pointer">✕</button>
+                <button @click="showActivities = false" aria-label="Close" class="text-xs text-[#A9A6CC] hover:text-white p-1 cursor-pointer">
+                  <AppIcon name="x" class="w-4 h-4" />
+                </button>
               </div>
 
               <div class="grid grid-cols-2 gap-2.5">
@@ -843,7 +873,7 @@ async function handleNextMatch() {
                   @click="activeActivity = 'doodle'; showActivities = false;"
                   class="p-3 rounded-xl bg-[#24264A] hover:bg-[#8B7CFF]/20 border border-[#34376A] hover:border-[#8B7CFF] text-left transition group cursor-pointer"
                 >
-                  <span class="text-xl mb-1 block group-hover:scale-110 transition-transform">🎨</span>
+                  <AppIcon name="palette" class="w-5 h-5 text-[#8B7CFF] mb-1.5 group-hover:scale-110 transition-transform" />
                   <div class="text-xs font-bold text-white">Doodle Board</div>
                   <div class="text-[10px] text-[#A9A6CC]">Draw together live</div>
                 </button>
@@ -852,7 +882,7 @@ async function handleNextMatch() {
                   @click="activeActivity = 'trivia'; showActivities = false;"
                   class="p-3 rounded-xl bg-[#24264A] hover:bg-gold/20 border border-[#34376A] hover:border-gold text-left transition group cursor-pointer"
                 >
-                  <span class="text-xl mb-1 block group-hover:scale-110 transition-transform">🎮</span>
+                  <AppIcon name="gamepad" class="w-5 h-5 text-gold mb-1.5 group-hover:scale-110 transition-transform" />
                   <div class="text-xs font-bold text-white">Trivia Duel</div>
                   <div class="text-[10px] text-[#A9A6CC]">Friendly quiz duel</div>
                 </button>
@@ -861,7 +891,7 @@ async function handleNextMatch() {
                   @click="toggleBreathing(); showActivities = false;"
                   class="p-3 rounded-xl bg-[#24264A] hover:bg-mint/20 border border-[#34376A] hover:border-mint text-left transition group cursor-pointer"
                 >
-                  <span class="text-xl mb-1 block group-hover:scale-110 transition-transform">🫁</span>
+                  <AppIcon name="wind" class="w-5 h-5 text-mint mb-1.5 group-hover:scale-110 transition-transform" />
                   <div class="text-xs font-bold text-white">Breathe Sync</div>
                   <div class="text-[10px] text-[#A9A6CC]">30-sec calm reset</div>
                 </button>
@@ -870,7 +900,7 @@ async function handleNextMatch() {
                   @click="nextIcebreaker(); showActivities = false;"
                   class="p-3 rounded-xl bg-[#24264A] hover:bg-coral/20 border border-[#34376A] hover:border-coral text-left transition group cursor-pointer"
                 >
-                  <span class="text-xl mb-1 block group-hover:scale-110 transition-transform">💡</span>
+                  <AppIcon name="lightbulb" class="w-5 h-5 text-coral mb-1.5 group-hover:scale-110 transition-transform" />
                   <div class="text-xs font-bold text-white">Icebreaker</div>
                   <div class="text-[10px] text-[#A9A6CC]">Conversation starter</div>
                 </button>
@@ -885,16 +915,19 @@ async function handleNextMatch() {
         <!-- Auto-Icebreaker Card (breaks awkward silence immediately) -->
         <div class="px-4 py-2.5 border-b border-border/60 bg-surface-2/60 flex items-start justify-between gap-2">
           <div class="min-w-0">
-            <span class="text-[10px] uppercase tracking-wider font-bold text-mint block">💡 Icebreaker</span>
+            <span class="text-[10px] uppercase tracking-wider font-bold text-mint inline-flex items-center gap-1">
+              <AppIcon name="lightbulb" class="w-3.5 h-3.5" />
+              <span>Icebreaker</span>
+            </span>
             <p class="text-xs text-text-base leading-snug mt-0.5">{{ currentStarterPrompt }}</p>
           </div>
           <button
             type="button"
             @click="rerollStarterPrompt"
             title="New Icebreaker"
-            class="px-2 py-1 rounded-lg bg-white/5 hover:bg-primary/20 text-xs spring-interactive shrink-0"
+            class="p-1.5 rounded-lg bg-white/5 hover:bg-primary/20 text-text-muted hover:text-white spring-interactive shrink-0"
           >
-            🎲
+            <AppIcon name="shuffle" class="w-3.5 h-3.5" />
           </button>
         </div>
 
@@ -928,20 +961,21 @@ async function handleNextMatch() {
           <!-- Live Typing Indicator -->
           <div v-if="partnerIsTyping" class="flex items-center gap-1.5 text-[11px] text-mint animate-pulse pl-1">
             <span>{{ partnerName }} is typing</span>
-            <span class="tracking-widest">•••</span>
+            <span class="tracking-widest">...</span>
           </div>
         </div>
 
         <!-- Floating Quick Reactions Bar (broadcasts live to both peers) -->
         <div class="px-4 py-1.5 border-t border-border/50 flex items-center justify-between bg-surface-2/40">
           <button
-            v-for="emoji in ['🔥', '😂', '💜', '✨', '😮', '👏']"
-            :key="emoji"
+            v-for="r in reactionOptions"
+            :key="r.key"
             type="button"
-            @click="sendReaction(emoji)"
-            class="text-base spring-interactive px-1.5 py-0.5 rounded-lg hover:bg-white/10"
+            @click="sendReaction(r.key)"
+            :title="r.label"
+            :class="['spring-interactive p-1.5 rounded-lg hover:bg-white/10 transition', r.colorClass]"
           >
-            {{ emoji }}
+            <AppIcon :name="r.key" class="w-4 h-4" />
           </button>
         </div>
 
@@ -956,9 +990,10 @@ async function handleNextMatch() {
           />
           <button
             type="submit"
+            aria-label="Send message"
             class="w-8 h-8 rounded-full bg-primary text-white flex items-center justify-center shrink-0 hover:opacity-90 active:scale-95 transition"
           >
-            ➔
+            <AppIcon name="arrow-right" class="w-4 h-4" />
           </button>
         </form>
       </section>
@@ -976,7 +1011,7 @@ async function handleNextMatch() {
               isMicActive ? 'bg-surface-2 border-border text-text-base' : 'bg-danger/10 border-danger text-danger'
             ]"
           >
-            <span>{{ isMicActive ? '🎙️' : '🔇' }}</span>
+            <AppIcon :name="isMicActive ? 'mic' : 'mic-off'" class="w-3.5 h-3.5" />
             <span>{{ isMicActive ? 'Mic' : 'Muted' }}</span>
           </button>
 
@@ -987,7 +1022,7 @@ async function handleNextMatch() {
               isCamActive ? 'bg-surface-2 border-border text-text-base' : 'bg-danger/10 border-danger text-danger'
             ]"
           >
-            <span>{{ isCamActive ? '📹' : '🚫' }}</span>
+            <AppIcon :name="isCamActive ? 'video' : 'video-off'" class="w-3.5 h-3.5" />
             <span>{{ isCamActive ? 'Cam' : 'Off' }}</span>
           </button>
 
@@ -998,7 +1033,7 @@ async function handleNextMatch() {
               isMaskMode ? 'bg-coral text-white border-coral font-semibold shadow-glow' : 'bg-surface-2 border-border text-text-muted'
             ]"
           >
-            <span>🎭</span>
+            <AppIcon name="mask" class="w-3.5 h-3.5" />
             <span>Mask</span>
           </button>
         </template>
@@ -1010,7 +1045,7 @@ async function handleNextMatch() {
             activeActivity === 'breathing' ? 'bg-mint text-[#0F1020] border-mint font-semibold shadow-glow' : 'bg-surface-2 border-border text-text-muted'
           ]"
         >
-          <span>🫁</span>
+          <AppIcon name="wind" class="w-3.5 h-3.5" />
           <span>Breathe</span>
         </button>
 
@@ -1018,7 +1053,7 @@ async function handleNextMatch() {
           @click="nextIcebreaker"
           class="px-3 py-1.5 rounded-pill bg-surface-2 border border-border text-xs text-text-muted hover:border-coral hover:text-coral transition flex items-center gap-1.5"
         >
-          <span>💡</span>
+          <AppIcon name="lightbulb" class="w-3.5 h-3.5" />
           <span>Icebreaker</span>
         </button>
       </div>
@@ -1056,19 +1091,20 @@ async function handleNextMatch() {
           <span class="text-xs uppercase font-semibold text-text-muted tracking-wider">How do you feel right now?</span>
           <div class="flex justify-center gap-3 mt-3">
             <button
-              v-for="(emoji, index) in ['😔', '😐', '🙂', '😌', '✨']"
-              :key="index"
+              v-for="(m, index) in postCallMoods"
+              :key="m.label"
               @click="selectedMood = index + 1"
+              :title="m.label"
               :class="[
-                'w-11 h-11 text-xl rounded-full border transition flex items-center justify-center',
-                selectedMood === index + 1 ? 'border-primary bg-primary/20 scale-110 shadow-glow' : 'border-border bg-surface-2 opacity-80'
+                'w-11 h-11 rounded-full border transition flex items-center justify-center',
+                selectedMood === index + 1 ? 'border-primary bg-primary/20 text-white scale-110 shadow-glow' : 'border-border bg-surface-2 text-text-muted opacity-80 hover:text-white'
               ]"
             >
-              {{ emoji }}
+              <AppIcon :name="m.icon" class="w-5 h-5" />
             </button>
           </div>
           <span class="text-[11px] text-text-muted mt-2 block">
-            {{ selectedMood ? 'Thank you! Your feedback keeps Emiringkay calm.' : 'Tap an emoji' }}
+            {{ selectedMood ? 'Thank you! Your feedback keeps Emiringkay calm.' : 'Select a mood' }}
           </span>
         </div>
 
@@ -1079,11 +1115,11 @@ async function handleNextMatch() {
             <button
               @click="sendKeep('friend')"
               :class="[
-                'p-2.5 rounded-input border transition text-left flex items-center gap-2',
+                'p-2.5 rounded-input border transition text-left flex items-center gap-2.5',
                 selectedKeep === 'friend' ? 'border-mint bg-mint/15 text-mint font-semibold' : 'border-border bg-surface-2 text-text-muted'
               ]"
             >
-              <span>🌿</span>
+              <AppIcon name="leaf" class="w-4 h-4 text-mint shrink-0" />
               <div>
                 <div class="font-medium">Friend</div>
                 <div class="text-[10px] opacity-75">Casual chats</div>
@@ -1093,11 +1129,11 @@ async function handleNextMatch() {
             <button
               @click="sendKeep('rival')"
               :class="[
-                'p-2.5 rounded-input border transition text-left flex items-center gap-2',
+                'p-2.5 rounded-input border transition text-left flex items-center gap-2.5',
                 selectedKeep === 'rival' ? 'border-gold bg-gold/15 text-gold font-semibold' : 'border-border bg-surface-2 text-text-muted'
               ]"
             >
-              <span>🎮</span>
+              <AppIcon name="gamepad" class="w-4 h-4 text-gold shrink-0" />
               <div>
                 <div class="font-medium">Rival</div>
                 <div class="text-[10px] opacity-75">Game & trivia duels</div>
@@ -1107,11 +1143,11 @@ async function handleNextMatch() {
             <button
               @click="sendKeep('spark')"
               :class="[
-                'p-2.5 rounded-input border transition text-left flex items-center gap-2',
+                'p-2.5 rounded-input border transition text-left flex items-center gap-2.5',
                 selectedKeep === 'spark' ? 'border-coral bg-coral/15 text-coral font-semibold' : 'border-border bg-surface-2 text-text-muted'
               ]"
             >
-              <span>✨</span>
+              <AppIcon name="sparkles" class="w-4 h-4 text-coral shrink-0" />
               <div>
                 <div class="font-medium">Spark</div>
                 <div class="text-[10px] opacity-75">Romantic mutual opt-in</div>
@@ -1121,11 +1157,11 @@ async function handleNextMatch() {
             <button
               @click="sendKeep('confidant')"
               :class="[
-                'p-2.5 rounded-input border transition text-left flex items-center gap-2',
+                'p-2.5 rounded-input border transition text-left flex items-center gap-2.5',
                 selectedKeep === 'confidant' ? 'border-[#7FB3FF] bg-[#7FB3FF]/15 text-[#7FB3FF] font-semibold' : 'border-border bg-surface-2 text-text-muted'
               ]"
             >
-              <span>☁️</span>
+              <AppIcon name="cloud" class="w-4 h-4 text-[#7FB3FF] shrink-0" />
               <div>
                 <div class="font-medium">Confidant</div>
                 <div class="text-[10px] opacity-75">Safe person to vent to</div>
@@ -1133,8 +1169,9 @@ async function handleNextMatch() {
             </button>
           </div>
 
-          <p v-if="keepSent" class="text-[11px] text-mint mt-2 text-center">
-            ✓ Keep request recorded. If mutual, they will appear in your Circle!
+          <p v-if="keepSent" class="text-[11px] text-mint mt-2 text-center inline-flex items-center justify-center gap-1 w-full">
+            <AppIcon name="check" class="w-3.5 h-3.5" />
+            <span>Keep request recorded. If mutual, they will appear in your Circle!</span>
           </p>
         </div>
 
@@ -1142,9 +1179,10 @@ async function handleNextMatch() {
         <div class="mt-6 flex items-center gap-3">
           <button
             @click="handleNextMatch"
-            class="flex-1 py-3 rounded-pill bg-primary text-white font-semibold text-xs shadow-glow hover:opacity-90 transition"
+            class="flex-1 py-3 rounded-pill bg-primary text-white font-semibold text-xs shadow-glow hover:opacity-90 transition inline-flex items-center justify-center gap-1.5"
           >
-            Meet Someone Next ➔
+            <span>Meet Someone Next</span>
+            <AppIcon name="arrow-right" class="w-3.5 h-3.5" />
           </button>
         </div>
       </div>
