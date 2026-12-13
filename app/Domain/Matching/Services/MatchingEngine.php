@@ -182,6 +182,60 @@ class MatchingEngine
         return Cache::get("ticket_meta:{$ticketId}");
     }
 
+    /**
+     * Count currently alive waiting tickets per mode across all vibes, pruning abandoned tickets.
+     *
+     * @return array{text: int, video: int, mask: int}
+     */
+    public function waitingCountsByMode(string $lang = 'en', string $pool = 'standard'): array
+    {
+        $counts = [
+            'text' => 0,
+            'video' => 0,
+            'mask' => 0,
+        ];
+
+        foreach (array_keys($counts) as $mode) {
+            $seenTickets = [];
+
+            foreach (self::VIBES as $vibe) {
+                $key = $this->getQueueKey($pool, $vibe, $mode, $lang);
+                $candidates = [];
+
+                try {
+                    $rawCandidates = Redis::zrange($key, 0, -1);
+                    foreach ($rawCandidates as $raw) {
+                        $decoded = json_decode($raw, true);
+                        if (is_array($decoded)) {
+                            $candidates[] = $decoded;
+                        }
+                    }
+                } catch (\Throwable $e) {
+                    $candidates = array_values(Cache::get($key, []));
+                }
+
+                foreach ($candidates as $candidate) {
+                    $ticketId = (string) ($candidate['ticket_id'] ?? '');
+                    if ($ticketId === '') {
+                        continue;
+                    }
+
+                    if (! Cache::has("ticket_alive:{$ticketId}")) {
+                        $this->removeCandidate($key, $candidate);
+
+                        continue;
+                    }
+
+                    $seenTickets[$ticketId] = true;
+                }
+            }
+
+            $counts[$mode] = count($seenTickets);
+        }
+
+        return $counts;
+    }
+
     protected function findAndPair(
         string $ticketId,
         string $userId,

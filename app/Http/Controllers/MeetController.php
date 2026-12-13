@@ -47,6 +47,7 @@ class MeetController extends Controller
 
         return Inertia::render('Welcome', [
             'onlineCount' => $this->presenceService->onlineCount(),
+            'queueCounts' => $this->matchingEngine->waitingCountsByMode(),
             'defaultVibe' => 'Chill',
         ]);
     }

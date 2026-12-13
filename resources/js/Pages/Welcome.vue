@@ -7,11 +7,17 @@ import LoadingScreen from '../Components/LoadingScreen.vue';
 interface Props {
   onlineCount?: number;
   defaultVibe?: string;
+  queueCounts?: {
+    text: number;
+    video: number;
+    mask: number;
+  };
 }
 
 const props = withDefaults(defineProps<Props>(), {
   onlineCount: 0,
   defaultVibe: 'Chill',
+  queueCounts: () => ({ text: 0, video: 0, mask: 0 }),
 });
 
 const page = usePage();
@@ -381,6 +387,12 @@ async function handleStart() {
           >
             <span>💬</span>
             <span>Text Chat</span>
+            <span
+              v-if="queueCounts.text > 0"
+              class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-[#5EEAD4]/20 text-[#5EEAD4]"
+            >
+              {{ queueCounts.text }}
+            </span>
           </button>
 
           <button
@@ -394,6 +406,12 @@ async function handleStart() {
           >
             <span>📹</span>
             <span>Video Call</span>
+            <span
+              v-if="queueCounts.video > 0"
+              class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-[#5EEAD4]/20 text-[#5EEAD4]"
+            >
+              {{ queueCounts.video }}
+            </span>
           </button>
 
           <button
@@ -407,6 +425,12 @@ async function handleStart() {
           >
             <span>🎭</span>
             <span>Mask Mode</span>
+            <span
+              v-if="queueCounts.mask > 0"
+              class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-[#5EEAD4]/20 text-[#5EEAD4]"
+            >
+              {{ queueCounts.mask }}
+            </span>
           </button>
         </div>
 
